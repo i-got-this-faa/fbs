@@ -9,8 +9,8 @@ export function initHeaderNav(): void {
   const setOpen = (open: boolean): void => {
     toggleButton.setAttribute('aria-expanded', open ? 'true' : 'false');
     drawer.hidden = !open;
-    openIcon?.classList.toggle('hidden', open);
-    closeIcon?.classList.toggle('hidden', !open);
+    if (openIcon) openIcon.hidden = open;
+    if (closeIcon) closeIcon.hidden = !open;
   };
 
   toggleButton.addEventListener('click', () => {
@@ -66,15 +66,15 @@ export function initCopyButtons(): void {
         return;
       }
 
-      copyIcon?.classList.add('hidden');
-      checkIcon?.classList.remove('hidden');
+      if (copyIcon) copyIcon.hidden = true;
+      if (checkIcon) checkIcon.hidden = false;
       if (label) label.textContent = 'Copied';
       button.dataset.copied = 'true';
 
       if (resetTimer) window.clearTimeout(resetTimer);
       resetTimer = window.setTimeout(() => {
-        copyIcon?.classList.remove('hidden');
-        checkIcon?.classList.add('hidden');
+        if (copyIcon) copyIcon.hidden = false;
+        if (checkIcon) checkIcon.hidden = true;
         if (label) label.textContent = 'Copy';
         delete button.dataset.copied;
       }, 1500);

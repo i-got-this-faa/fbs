@@ -44,7 +44,7 @@ const isDocsPage = Astro.url.pathname.startsWith('/docs');
 
   <button
     type="button"
-    class="md:hidden border-2 border-(--text-color) px-2.5 py-1.5 text-xs uppercase tracking-wider"
+    class="inline-flex md:hidden items-center gap-1.5 border-2 border-(--text-color) bg-transparent px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider text-(--text-color) hover:border-(--accent-color) hover:text-(--accent-color) transition-colors cursor-pointer"
     aria-label="Toggle navigation menu"
     aria-expanded="false"
     aria-controls="mobile-site-nav"
@@ -54,7 +54,7 @@ const isDocsPage = Astro.url.pathname.startsWith('/docs');
       <Icon name="menu" class="size-4" />
       <span>Menu</span>
     </span>
-    <span data-icon-close class="hidden inline-flex items-center gap-1.5">
+    <span data-icon-close hidden class="inline-flex items-center gap-1.5">
       <Icon name="close" class="size-4" />
       <span>Close</span>
     </span>

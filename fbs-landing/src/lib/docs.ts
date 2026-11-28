@@ -234,7 +234,7 @@ async function highlightCodeBlock(code: string, language?: string): Promise<stri
     `<span>${label}</span>`,
     `<button type="button" class="doc-code-copy" data-copy-text="${copyPayload}" aria-label="Copy ${label} code">`,
     '<span data-copy-icon class="inline-flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="size-3.5" aria-hidden="true"><rect x="9" y="9" width="11" height="11"/><path d="M5 15H4V4h11v1"/></svg></span>',
-    '<span data-check-icon class="hidden inline-flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="size-3.5" aria-hidden="true"><polyline points="4 12.5 9.5 18 20 6"/></svg></span>',
+    '<span data-check-icon hidden class="inline-flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="size-3.5" aria-hidden="true"><polyline points="4 12.5 9.5 18 20 6"/></svg></span>',
     '<span data-copy-label>Copy</span>',
     '</button>',
     '</div>',
