@@ -22,7 +22,6 @@ export function initParallax(): void {
   const footerPlatter = document.querySelector<SVGGraphicsElement>('.footer-platter');
   const footerPlatterOuter = document.querySelector<SVGGraphicsElement>('.footer-platter-outer');
   const footerArm = document.querySelector<SVGGraphicsElement>('.footer-arm');
-  const footerGridLayer = document.querySelector<HTMLElement>('.footer-layer-grid');
   const footerHardwareLayer = document.querySelector<HTMLElement>('.footer-layer-hardware');
 
   if (!heroSection && !footer) return;
@@ -104,7 +103,6 @@ export function initParallax(): void {
     if (heroAnimA) heroAnimA.style.transform = '';
     if (heroAnimG) heroAnimG.style.transform = '';
     if (heroAnimE) heroAnimE.style.transform = '';
-    if (footerGridLayer) footerGridLayer.style.transform = '';
     if (footerHardwareLayer) footerHardwareLayer.style.transform = '';
     if (footerPlatter) footerPlatter.setAttribute('transform', 'rotate(12 500 500)');
     if (footerPlatterOuter) footerPlatterOuter.setAttribute('transform', 'rotate(-8 500 500)');
@@ -146,9 +144,6 @@ export function initParallax(): void {
       const progress = getFooterRevealProgress();
       const inv = 1 - progress;
 
-      if (footerGridLayer) {
-        footerGridLayer.style.transform = `translate3d(0, ${(inv * 28).toFixed(1)}px, 0)`;
-      }
       if (footerHardwareLayer) {
         footerHardwareLayer.style.transform = `translate3d(0, ${(inv * 56).toFixed(1)}px, 0) scale(${(0.95 + progress * 0.05).toFixed(4)})`;
       }

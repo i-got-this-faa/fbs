@@ -223,6 +223,67 @@ h1, h2, h3, .brutal-title {
   opacity: 1;
 }
 
+/* Clean, restrained legal/policy typography (no giant h2s or double borders) */
+.policy-content {
+  font-size: 0.95rem;
+  line-height: 1.8;
+}
+
+.policy-content section {
+  scroll-margin-top: 6rem;
+}
+
+.policy-content section + section {
+  margin-top: 2.5rem;
+}
+
+.policy-content h2 {
+  font-family: 'Space Mono', monospace;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 0.75rem;
+  color: var(--text-color);
+}
+
+.policy-content p,
+.policy-content li {
+  color: color-mix(in srgb, var(--text-color) 84%, transparent);
+}
+
+.policy-content p + p,
+.policy-content p + ul,
+.policy-content ul + p {
+  margin-top: 0.85rem;
+}
+
+.policy-content ul {
+  padding-left: 1.25rem;
+  list-style: square;
+}
+
+.policy-content li + li {
+  margin-top: 0.4rem;
+}
+
+.policy-content a {
+  color: var(--accent-color);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.2em;
+}
+
+.policy-content code {
+  border: 1px solid var(--text-color);
+  background: var(--invert-bg);
+  color: var(--invert-text);
+  padding: 0.08rem 0.26rem;
+  font-size: 0.88em;
+}
+
 /* Scroll-over curtain & sticky footer reveal */
 .page-curtain {
   position: relative;

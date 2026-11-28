@@ -121,9 +121,9 @@ export function initFooterDither(): void {
     const offCtx = offscreen.getContext('2d', { willReadFrequently: true });
     if (!offCtx) return;
 
-    // Reserve top headroom so O, Y, and ! can rise cleanly on scroll without clipping
+    // Keep wordmark balanced with subtle top headroom for the gentle O, Y, ! lift
     const fontStack = "'NeueMontreal', 'Inter', system-ui, sans-serif";
-    let fontSize = Math.min(height * 0.62, width * 0.22);
+    let fontSize = Math.min(height * 0.78, width * 0.23);
     offCtx.font = `900 ${fontSize}px ${fontStack}`;
     const measured = offCtx.measureText(text).width;
     if (measured > width * 0.94 && measured > 0) {
@@ -136,8 +136,8 @@ export function initFooterDither(): void {
     offCtx.textAlign = 'center';
     offCtx.textBaseline = 'middle';
 
-    const baselineY = height * 0.67;
-    maxLiftPx = Math.min(height * 0.32, fontSize * 0.56);
+    const baselineY = height * 0.58;
+    maxLiftPx = Math.min(height * 0.13, 30);
     offCtx.fillText(text, width / 2, baselineY);
 
     // Measure letter boundaries for the staggered DEPLOY! rise (O -> Y -> !)
@@ -202,9 +202,9 @@ export function initFooterDither(): void {
       }
     }
 
-    const hoverRadius = Math.max(width * 0.14, 72);
-    const decayRate = dtSec > 0 ? Math.min(1, dtSec * 7.5) : 1;
-    const attackRate = dtSec > 0 ? Math.min(1, dtSec * 16) : 1;
+    const hoverRadius = clamp(width * 0.055, 42, 74);
+    const decayRate = dtSec > 0 ? Math.min(1, dtSec * 8.5) : 1;
+    const attackRate = dtSec > 0 ? Math.min(1, dtSec * 18) : 1;
 
     for (let i = ripples.length - 1; i >= 0; i--) {
       const ripple = ripples[i];

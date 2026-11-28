@@ -22,28 +22,28 @@ const { title, description, heading, updated, sections } = Astro.props;
 <BaseLayout title={title} description={description}>
   <Header />
   <main class="page-curtain pt-[var(--site-header-height)] text-[var(--text-color)]">
-    <div class="mx-auto max-w-[1440px] px-4 py-12 md:px-8 md:py-16">
-      <header class="mb-12 border-b-2 border-[var(--text-color)] pb-8">
+    <div class="mx-auto max-w-[1200px] px-4 py-12 md:px-8 md:py-16">
+      <header class="mb-10 border-b-2 border-[var(--text-color)] pb-8">
         <div class="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-[var(--accent-color)]">
           Updated {updated}
         </div>
-        <h1 class="brutal-title text-5xl md:text-7xl">{heading}</h1>
-        <p class="mt-6 max-w-3xl text-base font-bold uppercase leading-relaxed md:text-lg opacity-80">
+        <h1 class="brutal-title text-5xl md:text-6xl">{heading}</h1>
+        <p class="mt-4 max-w-2xl text-sm md:text-base leading-relaxed opacity-80">
           {description}
         </p>
       </header>
 
-      <div class="grid grid-cols-1 gap-12 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <div class="grid grid-cols-1 gap-10 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-16">
         <aside class="lg:sticky lg:top-[calc(var(--site-header-height)+2rem)] lg:self-start">
           <div class="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-[var(--accent-color)]">
-            Sections
+            On This Page
           </div>
-          <nav class="flex flex-col gap-1.5 border-l-2 border-[var(--text-color)] pl-3" aria-label="Policy sections">
+          <nav class="flex flex-col gap-1 border-l-2 border-[var(--text-color)]/30 pl-3" aria-label="Policy sections">
             {
               sections.map((section) => (
                 <a
                   href={`#${section.id}`}
-                  class="py-1 text-xs font-bold uppercase tracking-wider opacity-75 hover:text-[var(--accent-color)] hover:opacity-100 transition-colors"
+                  class="py-1 text-xs font-bold uppercase tracking-wider opacity-70 hover:text-[var(--accent-color)] hover:opacity-100 transition-colors"
                 >
                   {section.label}
                 </a>
@@ -52,7 +52,7 @@ const { title, description, heading, updated, sections } = Astro.props;
           </nav>
         </aside>
 
-        <article class="doc-content max-w-3xl">
+        <article class="policy-content max-w-2xl">
           <slot />
         </article>
       </div>

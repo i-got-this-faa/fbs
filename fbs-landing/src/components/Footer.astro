@@ -24,16 +24,9 @@ const otherProjects = [
 ---
 <footer
   data-site-footer
-  class="site-footer min-h-[72vh] bg-[#111111] text-[#dcdcdc] relative overflow-hidden flex flex-col justify-between"
+  class="site-footer min-h-[68vh] bg-[#111111] text-[#dcdcdc] relative overflow-hidden flex flex-col justify-between"
 >
-  <!-- Layer 1: Subtle industrial telemetry grid -->
-  <div
-    class="footer-layer-grid pointer-events-none absolute inset-0 opacity-[0.07]"
-    aria-hidden="true"
-    style="background-image: linear-gradient(to right, #dcdcdc 1px, transparent 1px), linear-gradient(to bottom, #dcdcdc 1px, transparent 1px); background-size: 64px 64px;"
-  ></div>
-
-  <!-- Layer 2: Multi-layer parallax storage platter & actuator assembly -->
+  <!-- Multi-layer parallax storage platter & actuator assembly -->
   <div class="footer-layer-hardware pointer-events-none absolute inset-0 opacity-35 grid place-items-center" aria-hidden="true">
     <div class="relative w-[112vw] max-w-300 aspect-square translate-y-[4%]">
       <svg viewBox="0 0 1000 1000" class="size-full overflow-visible text-[#dcdcdc]">
@@ -194,15 +187,15 @@ const otherProjects = [
     </div>
   </div>
 
-  <!-- Centerpiece Reactive Ordered-Bayer Dither Wordmark (with rising O, Y, ! on scroll) -->
-  <div class="relative z-10 w-full px-4 py-6 md:px-8 md:py-8">
+  <!-- Centerpiece Reactive Ordered-Bayer Dither Wordmark -->
+  <div class="relative z-10 w-full px-4 py-4 md:px-8 md:py-6">
     <div class="mx-auto max-w-[1440px]">
       <a
         href="/docs/quickstart/"
         data-footer-dither
         data-wordmark="DEPLOY!"
         aria-label="DEPLOY! — Open the FBS Quickstart guide"
-        class="group relative block w-full h-[25vw] min-h-[140px] max-h-[300px] select-none focus-visible:outline-2 focus-visible:outline-(--accent-color)"
+        class="group relative block w-full h-[20vw] min-h-[116px] max-h-[240px] select-none focus-visible:outline-2 focus-visible:outline-(--accent-color)"
       >
         <canvas
           data-footer-dither-canvas
@@ -227,14 +220,6 @@ const otherProjects = [
         <a href="/privacy/" class="hover:text-(--accent-color) transition-colors">Privacy</a>
         <a href="/terms/" class="hover:text-(--accent-color) transition-colors">Terms</a>
         <a href="/security/" class="hover:text-(--accent-color) transition-colors">Security</a>
-        <a
-          href="https://github.com/jR4dh3y"
-          target="_blank"
-          rel="noreferrer"
-          class="hover:text-(--accent-color) transition-colors"
-        >
-          jR4dh3y
-        </a>
       </nav>
     </div>
   </div>
