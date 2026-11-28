@@ -20,6 +20,12 @@ export type DocPage = DocNavItem & {
   headings: DocHeading[];
 };
 
+export type DocNeighbors = {
+  prev: DocNavItem | null;
+  next: DocNavItem | null;
+};
+
+const REPO_BLOB_BASE = 'https://github.com/i-got-this-faa/fbs-core/blob/master';
 const docsDirectory = resolveDocsDirectory();
 
 const docMeta: Record<string, Omit<DocNavItem, 'slug'>> = {
@@ -49,7 +55,7 @@ const docMeta: Record<string, Omit<DocNavItem, 'slug'>> = {
   },
   'management-api': {
     title: 'Management API',
-    description: 'Admin JSON endpoints for metrics, buckets, objects, keys, activity, and public URLs.'
+    description: 'Admin JSON endpoints for metrics, buckets, objects, keys, grants, activity, and public URLs.'
   },
   'storage-and-metadata': {
     title: 'Storage And Metadata',
@@ -83,6 +89,10 @@ marked.setOptions({
   breaks: false
 });
 
+export function hrefForDoc(slug: string): string {
+  return slug === 'README' ? '/docs/' : `/docs/${slug}/`;
+}
+
 export function getDocNav(): DocNavItem[] {
   const available = new Set(getDocSlugs());
 
@@ -97,6 +107,18 @@ export function getDocNav(): DocNavItem[] {
     }));
 }
 
+export function getDocNeighbors(nav: DocNavItem[], currentSlug: string): DocNeighbors {
+  const index = nav.findIndex((item) => item.slug === currentSlug);
+  if (index === -1) {
+    return { prev: null, next: null };
+  }
+
+  return {
+    prev: index > 0 ? (nav[index - 1] ?? null) : null,
+    next: index < nav.length - 1 ? (nav[index + 1] ?? null) : null
+  };
+}
+
 export function getDocSlugs(): string[] {
   return readdirSync(docsDirectory)
     .filter((file) => file.endsWith('.md'))
@@ -108,7 +130,7 @@ export async function getDocPage(slug: string): Promise<DocPage> {
   const markdown = readFileSync(join(docsDirectory, `${normalizedSlug}.md`), 'utf8');
   const rendered = await marked.parse(markdown);
   const highlighted = await highlightCodeBlocks(rendered);
-  const linked = normalizeDocLinks(highlighted);
+  const linked = normalizeDocLinks(highlighted, new Set(getDocSlugs()));
   const { html, headings } = addHeadingIds(linked);
   const meta = docMeta[normalizedSlug] ?? {
     title: titleFromMarkdown(markdown) ?? titleFromSlug(normalizedSlug),
@@ -150,11 +172,22 @@ function addHeadingIds(html: string): { html: string; headings: DocHeading[] } {
   return { html: withIds, headings };
 }
 
-function normalizeDocLinks(html: string): string {
-  return html.replace(/href="(\.\/)?([^"#]+)\.md(#[^"]*)?"/g, (_match, _prefix: string, slug: string, hash = '') => {
-    const route = slug === 'README' ? '/docs/' : `/docs/${slug}/`;
+function normalizeDocLinks(html: string, availableSlugs: Set<string>): string {
+  return html.replace(/href="(\.\.\/|\.\/)?([^"#]+)\.md(#[^"]*)?"/g, (match, prefix: string | undefined, target: string, hash = '') => {
+    // Leave absolute HTTP/HTTPS links untouched
+    if (/^https?:\/\//i.test(target)) {
+      return match;
+    }
 
-    return `href="${route}${hash}"`;
+    if (prefix === '../') {
+      return `href="${REPO_BLOB_BASE}/${target}.md${hash}" target="_blank" rel="noreferrer"`;
+    }
+
+    if (availableSlugs.has(target)) {
+      return `href="${hrefForDoc(target)}${hash}"`;
+    }
+
+    return `href="${REPO_BLOB_BASE}/docs/${target}.md${hash}" target="_blank" rel="noreferrer"`;
   });
 }
 
@@ -177,18 +210,37 @@ async function highlightCodeBlocks(html: string): Promise<string> {
 
 async function highlightCodeBlock(code: string, language?: string): Promise<string> {
   const lang = normalizeCodeLanguage(language);
+  const trimmedCode = code.replace(/\n$/, '');
 
+  let highlightedHtml: string;
   try {
-    return await codeToHtml(code, {
+    highlightedHtml = await codeToHtml(trimmedCode, {
       lang,
       theme: 'github-dark-default'
     });
   } catch {
-    return codeToHtml(code, {
+    highlightedHtml = await codeToHtml(trimmedCode, {
       lang: 'text',
       theme: 'github-dark-default'
     });
   }
+
+  const label = escapeHtmlAttribute(lang);
+  const copyPayload = escapeHtmlAttribute(trimmedCode);
+
+  return [
+    '<div class="doc-code-block">',
+    '<div class="doc-code-header">',
+    `<span>${label}</span>`,
+    `<button type="button" class="doc-code-copy" data-copy-text="${copyPayload}" aria-label="Copy ${label} code">`,
+    '<span data-copy-icon class="inline-flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="size-3.5" aria-hidden="true"><rect x="9" y="9" width="11" height="11"/><path d="M5 15H4V4h11v1"/></svg></span>',
+    '<span data-check-icon class="hidden inline-flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="size-3.5" aria-hidden="true"><polyline points="4 12.5 9.5 18 20 6"/></svg></span>',
+    '<span data-copy-label>Copy</span>',
+    '</button>',
+    '</div>',
+    highlightedHtml,
+    '</div>'
+  ].join('');
 }
 
 function normalizeCodeLanguage(language?: string): string {
@@ -214,6 +266,14 @@ function decodeCodeHtml(value: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'");
+}
+
+function escapeHtmlAttribute(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function titleFromMarkdown(markdown: string): string | null {
