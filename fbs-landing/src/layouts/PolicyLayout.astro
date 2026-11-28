@@ -24,10 +24,12 @@ const { title, description, heading, updated, sections } = Astro.props;
   <main class="page-curtain pt-[var(--site-header-height)] text-[var(--text-color)]">
     <div class="mx-auto max-w-[1200px] px-4 py-12 md:px-8 md:py-16">
       <header class="mb-10 border-b-2 border-[var(--text-color)] pb-8">
-        <div class="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-[var(--accent-color)]">
-          Updated {updated}
+        <div class="flex flex-wrap items-baseline justify-between gap-4">
+          <h1 class="brutal-title text-5xl md:text-6xl">{heading}</h1>
+          <span class="text-xs font-bold uppercase tracking-[0.14em] opacity-55">
+            Updated {updated}
+          </span>
         </div>
-        <h1 class="brutal-title text-5xl md:text-6xl">{heading}</h1>
         <p class="mt-4 max-w-2xl text-sm md:text-base leading-relaxed opacity-80">
           {description}
         </p>

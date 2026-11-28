@@ -41,15 +41,15 @@ import Icon from './Icon.astro';
 
       <!-- Block 3 -->
       <article class="shape-container p-8 md:p-16 bg-(--text-color)! text-(--bg-color)! relative">
-        <div class="mb-6 flex items-baseline justify-between gap-4 border-b-2 border-(--bg-color)/25 pb-4">
-          <span class="text-xs font-bold uppercase tracking-[0.18em] text-(--accent-color)">Single Binary</span>
-          <span class="text-xs font-bold uppercase tracking-[0.14em] opacity-75">&lt; 20 MB</span>
-        </div>
         <h3 class="text-4xl md:text-6xl brutal-title mb-4">No Cluster Overhead</h3>
         <p class="text-base md:text-lg max-w-none xl:max-w-3xl font-bold leading-relaxed opacity-75">
           Most self-hosted object stores are built for multi-node enterprise clusters and eat gigabytes of RAM sitting idle.
           FBS compiles to a single binary under 20 MB that runs lightly alongside your app on one machine.
         </p>
+        <div class="mt-8 flex items-baseline justify-between gap-4 border-t-2 border-(--bg-color)/25 pt-4 text-xs font-bold uppercase tracking-[0.16em]">
+          <span class="text-(--accent-color)">Single Binary</span>
+          <span class="opacity-75">&lt; 20 MB</span>
+        </div>
       </article>
 
       <!-- Block 4 -->
