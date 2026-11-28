@@ -1,9 +1,16 @@
 ---
+import { ClientRouter } from 'astro:transitions';
 import BaseLayout from './BaseLayout.astro';
 import Header from '../components/Header.astro';
-import Footer from '../components/Footer.astro';
 import Icon from '../components/Icon.astro';
-import { getDocNeighbors, hrefForDoc, type DocHeading, type DocNavItem, type DocPage } from '../lib/docs';
+import {
+  getDocNeighbors,
+  getDocSections,
+  hrefForDoc,
+  type DocHeading,
+  type DocNavItem,
+  type DocPage
+} from '../lib/docs';
 
 interface Props {
   doc: DocPage;
@@ -11,13 +18,15 @@ interface Props {
 }
 
 const { doc, nav } = Astro.props;
+const sections = getDocSections(nav);
 const { prev, next } = getDocNeighbors(nav, doc.slug);
 ---
 
 <BaseLayout title={`${doc.title} | FBS Docs`} description={doc.description}>
+  <ClientRouter slot="head" />
   <Header />
 
-  <main class="page-curtain pt-[var(--site-header-height)] text-[var(--text-color)]">
+  <main class="relative z-10 min-h-screen bg-[var(--bg-color)] pt-[var(--site-header-height)] text-[var(--text-color)]">
     <!-- Mobile Docs Drawer Bar -->
     <div class="sticky top-[var(--site-header-height)] z-30 border-b-2 border-[var(--text-color)] bg-[var(--bg-color)] lg:hidden">
       <button
@@ -44,22 +53,31 @@ const { prev, next } = getDocNeighbors(nav, doc.slug);
         aria-label="Mobile documentation navigation"
         hidden
         data-docs-drawer-panel
-        class="max-h-[70vh] overflow-y-auto border-t-2 border-[var(--text-color)] bg-[var(--bg-color)] px-4 py-3"
+        class="max-h-[70vh] overflow-y-auto border-t-2 border-[var(--text-color)] bg-[var(--bg-color)] px-4 py-4"
       >
-        <div class="flex flex-col gap-1.5">
+        <div class="flex flex-col gap-5">
           {
-            nav.map((item) => (
-              <a
-                href={hrefForDoc(item.slug)}
-                aria-current={item.slug === doc.slug ? 'page' : undefined}
-                class={`block border-2 px-3 py-2.5 text-sm font-bold uppercase leading-tight transition-colors ${
-                  item.slug === doc.slug
-                    ? 'border-[var(--accent-color)] bg-[var(--accent-color)] text-[#111111]'
-                    : 'border-transparent text-[var(--text-color)] hover:border-[var(--text-color)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-text)]'
-                }`}
-              >
-                {item.title}
-              </a>
+            sections.map((section) => (
+              <div>
+                <div class="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-color)]">
+                  {section.title}
+                </div>
+                <div class="flex flex-col gap-1">
+                  {section.items.map((item) => (
+                    <a
+                      href={hrefForDoc(item.slug)}
+                      aria-current={item.slug === doc.slug ? 'page' : undefined}
+                      class={`block border-2 px-3 py-2 text-sm font-bold uppercase leading-tight transition-colors ${
+                        item.slug === doc.slug
+                          ? 'border-[var(--accent-color)] bg-[var(--accent-color)] text-[#111111]'
+                          : 'border-transparent text-[var(--text-color)] hover:border-[var(--text-color)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-text)]'
+                      }`}
+                    >
+                      {item.title}
+                    </a>
+                  ))}
+                </div>
+              </div>
             ))
           }
         </div>
@@ -70,23 +88,29 @@ const { prev, next } = getDocNeighbors(nav, doc.slug);
       <!-- Desktop Sidebar Navigation -->
       <aside class="hidden border-r-2 border-[var(--text-color)] bg-[var(--bg-color)] lg:sticky lg:top-[var(--site-header-height)] lg:block lg:h-[calc(100vh_-_var(--site-header-height))] lg:overflow-y-auto">
         <nav class="px-4 py-8" aria-label="Documentation">
-          <div class="mb-3 px-3 text-xs font-bold uppercase tracking-[0.18em] text-[var(--accent-color)]">
-            Documentation
-          </div>
-          <div class="flex flex-col gap-1.5">
+          <div class="flex flex-col gap-6">
             {
-              nav.map((item) => (
-                <a
-                  href={hrefForDoc(item.slug)}
-                  aria-current={item.slug === doc.slug ? 'page' : undefined}
-                  class={`border-2 px-3 py-2 text-sm font-bold uppercase leading-tight transition-colors ${
-                    item.slug === doc.slug
-                      ? 'border-[var(--accent-color)] bg-[var(--accent-color)] text-[#111111]'
-                      : 'border-transparent text-[var(--text-color)] hover:border-[var(--text-color)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-text)]'
-                  }`}
-                >
-                  {item.title}
-                </a>
+              sections.map((section) => (
+                <div>
+                  <div class="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-color)]">
+                    {section.title}
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    {section.items.map((item) => (
+                      <a
+                        href={hrefForDoc(item.slug)}
+                        aria-current={item.slug === doc.slug ? 'page' : undefined}
+                        class={`border-2 px-3 py-2 text-sm font-bold uppercase leading-tight transition-colors ${
+                          item.slug === doc.slug
+                            ? 'border-[var(--accent-color)] bg-[var(--accent-color)] text-[#111111]'
+                            : 'border-transparent text-[var(--text-color)] hover:border-[var(--text-color)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-text)]'
+                        }`}
+                      >
+                        {item.title}
+                      </a>
+                    ))}
+                  </div>
+                </div>
               ))
             }
           </div>
@@ -146,6 +170,25 @@ const { prev, next } = getDocNeighbors(nav, doc.slug);
             )}
           </nav>
         )}
+
+        <!-- Compact Docs Footer Strip (no giant landing curtain on docs pages) -->
+        <footer class="mt-12 flex flex-col gap-3 border-t-2 border-[var(--text-color)]/25 pt-6 text-[11px] font-bold uppercase tracking-[0.14em] opacity-65 sm:flex-row sm:items-center sm:justify-between">
+          <span>FBS // GPL-3.0</span>
+          <nav aria-label="Documentation footer" class="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <a href="/" data-astro-reload class="hover:text-[var(--accent-color)] transition-colors">Home</a>
+            <a href="/privacy/" data-astro-reload class="hover:text-[var(--accent-color)] transition-colors">Privacy</a>
+            <a href="/terms/" data-astro-reload class="hover:text-[var(--accent-color)] transition-colors">Terms</a>
+            <a href="/security/" data-astro-reload class="hover:text-[var(--accent-color)] transition-colors">Security</a>
+            <a
+              href="https://github.com/i-got-this-faa/fbs-core"
+              target="_blank"
+              rel="noreferrer"
+              class="hover:text-[var(--accent-color)] transition-colors"
+            >
+              GitHub
+            </a>
+          </nav>
+        </footer>
       </article>
 
       <!-- Desktop On-This-Page TOC -->
@@ -177,6 +220,4 @@ const { prev, next } = getDocNeighbors(nav, doc.slug);
       </aside>
     </div>
   </main>
-
-  <Footer />
 </BaseLayout>

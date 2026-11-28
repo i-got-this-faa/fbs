@@ -1,7 +1,8 @@
 export function initHeaderNav(): void {
   const toggleButton = document.querySelector<HTMLButtonElement>('[data-mobile-nav-toggle]');
   const drawer = document.querySelector<HTMLElement>('[data-mobile-nav-drawer]');
-  if (!toggleButton || !drawer) return;
+  if (!toggleButton || !drawer || toggleButton.dataset.navBound === 'true') return;
+  toggleButton.dataset.navBound = 'true';
 
   const openIcon = toggleButton.querySelector<HTMLElement>('[data-icon-open]');
   const closeIcon = toggleButton.querySelector<HTMLElement>('[data-icon-close]');
@@ -47,6 +48,9 @@ export function initCopyButtons(): void {
   const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-copy-target], [data-copy-text]'));
 
   for (const button of buttons) {
+    if (button.dataset.copyBound === 'true') continue;
+    button.dataset.copyBound = 'true';
+
     const copyIcon = button.querySelector<HTMLElement>('[data-copy-icon]');
     const checkIcon = button.querySelector<HTMLElement>('[data-check-icon]');
     const label = button.querySelector<HTMLElement>('[data-copy-label]');

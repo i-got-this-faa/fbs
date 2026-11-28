@@ -25,6 +25,11 @@ export type DocNeighbors = {
   next: DocNavItem | null;
 };
 
+export type DocNavSection = {
+  title: string;
+  items: DocNavItem[];
+};
+
 const REPO_BLOB_BASE = 'https://github.com/i-got-this-faa/fbs-core/blob/master';
 const docsDirectory = resolveDocsDirectory();
 
@@ -71,18 +76,22 @@ const docMeta: Record<string, Omit<DocNavItem, 'slug'>> = {
   }
 };
 
-const navOrder = [
-  'README',
-  'architecture',
-  'quickstart',
-  'configuration',
-  'setup-and-authentication',
-  's3-api',
-  'management-api',
-  'storage-and-metadata',
-  'operations',
-  'development'
+const navSections: { title: string; slugs: string[] }[] = [
+  {
+    title: 'Getting Started',
+    slugs: ['README', 'quickstart', 'configuration', 'setup-and-authentication']
+  },
+  {
+    title: 'API Reference',
+    slugs: ['s3-api', 'management-api']
+  },
+  {
+    title: 'Internals & Operations',
+    slugs: ['architecture', 'storage-and-metadata', 'operations', 'development']
+  }
 ];
+
+const navOrder = navSections.flatMap((section) => section.slugs);
 
 marked.setOptions({
   gfm: true,
@@ -105,6 +114,19 @@ export function getDocNav(): DocNavItem[] {
         description: ''
       })
     }));
+}
+
+export function getDocSections(nav: DocNavItem[]): DocNavSection[] {
+  const bySlug = new Map(nav.map((item) => [item.slug, item]));
+
+  return navSections
+    .map((section) => ({
+      title: section.title,
+      items: section.slugs
+        .map((slug) => bySlug.get(slug))
+        .filter((item): item is DocNavItem => item !== undefined)
+    }))
+    .filter((section) => section.items.length > 0);
 }
 
 export function getDocNeighbors(nav: DocNavItem[], currentSlug: string): DocNeighbors {

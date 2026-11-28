@@ -1,4 +1,10 @@
+let tocCleanup: (() => void) | null = null;
+let drawerCleanup: (() => void) | null = null;
+
 export function initDocsDrawer(): void {
+  drawerCleanup?.();
+  drawerCleanup = null;
+
   const toggleButton = document.querySelector<HTMLButtonElement>('[data-docs-drawer-toggle]');
   const panel = document.querySelector<HTMLElement>('[data-docs-drawer-panel]');
   const chevron = toggleButton?.querySelector<HTMLElement>('[data-docs-drawer-chevron]');
@@ -10,27 +16,40 @@ export function initDocsDrawer(): void {
     chevron?.classList.toggle('rotate-180', open);
   };
 
-  toggleButton.addEventListener('click', () => {
+  const onToggleClick = (): void => {
     const isOpen = toggleButton.getAttribute('aria-expanded') === 'true';
     setOpen(!isOpen);
-  });
+  };
 
-  panel.addEventListener('click', (event) => {
+  const onPanelClick = (event: MouseEvent): void => {
     const target = event.target;
     if (target instanceof HTMLElement && target.closest('a')) {
       setOpen(false);
     }
-  });
+  };
 
-  document.addEventListener('keydown', (event) => {
+  const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape' && toggleButton.getAttribute('aria-expanded') === 'true') {
       setOpen(false);
       toggleButton.focus();
     }
-  });
+  };
+
+  toggleButton.addEventListener('click', onToggleClick);
+  panel.addEventListener('click', onPanelClick);
+  document.addEventListener('keydown', onKeyDown);
+
+  drawerCleanup = () => {
+    toggleButton.removeEventListener('click', onToggleClick);
+    panel.removeEventListener('click', onPanelClick);
+    document.removeEventListener('keydown', onKeyDown);
+  };
 }
 
 export function initDocsToc(): void {
+  tocCleanup?.();
+  tocCleanup = null;
+
   const tocLinks = Array.from(document.querySelectorAll<HTMLElement>('[data-toc-link]'));
   if (tocLinks.length === 0) return;
 
@@ -89,4 +108,10 @@ export function initDocsToc(): void {
   window.addEventListener('scroll', requestTocUpdate, { passive: true });
   window.addEventListener('resize', requestTocUpdate, { passive: true });
   window.addEventListener('hashchange', requestTocUpdate);
+
+  tocCleanup = () => {
+    window.removeEventListener('scroll', requestTocUpdate);
+    window.removeEventListener('resize', requestTocUpdate);
+    window.removeEventListener('hashchange', requestTocUpdate);
+  };
 }

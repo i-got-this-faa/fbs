@@ -1,0 +1,62 @@
+---
+import PolicyLayout from '../layouts/PolicyLayout.astro';
+
+const sections = [
+  { id: 'self-hosted', label: 'Self-hosted by design' },
+  { id: 'your-data', label: 'Your data stays on your server' },
+  { id: 'this-website', label: 'This website' },
+  { id: 'github', label: 'GitHub' },
+  { id: 'changes', label: 'Changes to this policy' },
+  { id: 'contact', label: 'Contact' }
+] as const;
+---
+
+<PolicyLayout
+  title="Privacy Policy | FBS"
+  description="FBS runs on your own server and collects no telemetry. What this website does and does not record."
+  heading="Privacy."
+  updated="November 2026"
+  sections={sections}
+>
+  <section id="self-hosted">
+    <h2>Self-hosted by design</h2>
+    <p>
+      FBS (<code>fbs-core</code>) is a self-hosted, S3-compatible object storage engine. When you run it on your own server, your buckets, objects, credentials, and activity logs stay strictly on hardware that <em>you</em> control. FBS does not phone home, does not collect telemetry, and does not route traffic through any third-party service.
+    </p>
+  </section>
+
+  <section id="your-data">
+    <h2>Your data stays on your server</h2>
+    <p>
+      Every object stored in FBS and every record in its SQLite metadata database lives on your own machine. There is no cloud control plane, no usage tracking, and no project-operated backend that sees your files or API keys.
+    </p>
+  </section>
+
+  <section id="this-website">
+    <h2>This website</h2>
+    <p>
+      This landing and documentation site does not set tracking cookies or run third-party analytics. Web fonts (<code>Inter</code> and <code>Space Mono</code>) are loaded from jsDelivr's Fontsource CDN, so your browser requests those font files from jsDelivr.
+    </p>
+  </section>
+
+  <section id="github">
+    <h2>GitHub</h2>
+    <p>
+      Source code, container images, releases, and issue tracking are hosted on GitHub, which has its own privacy policy. Anything you post publicly there—such as issues, comments, or pull requests—is governed by GitHub's policies.
+    </p>
+  </section>
+
+  <section id="changes">
+    <h2>Changes to this policy</h2>
+    <p>
+      This policy may be updated as the project evolves. Material changes will be published here with an updated date.
+    </p>
+  </section>
+
+  <section id="contact">
+    <h2>Contact</h2>
+    <p>
+      For privacy questions, open an issue on the <a href="https://github.com/i-got-this-faa/fbs-core/issues" target="_blank" rel="noreferrer">GitHub repository</a>. Report security issues privately as described on the <a href="/security/">security page</a>.
+    </p>
+  </section>
+</PolicyLayout>

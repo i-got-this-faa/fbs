@@ -4,7 +4,7 @@ import Icon from './Icon.astro';
 const isDocsPage = Astro.url.pathname.startsWith('/docs');
 ---
 <header class="brutal-header">
-  <a href="/" class="flex items-center gap-3 md:gap-4 hover:text-(--accent-color) transition-colors">
+  <a href="/" data-astro-reload class="flex items-center gap-3 md:gap-4 hover:text-(--accent-color) transition-colors">
     <img src="/favicon.svg" alt="" class="size-6" />
     <span class="tracking-tight">FBS</span>
   </a>
@@ -12,7 +12,7 @@ const isDocsPage = Astro.url.pathname.startsWith('/docs');
   <nav class="hidden md:flex items-center gap-6 md:gap-8" aria-label="Primary">
     {
       isDocsPage ? (
-        <a href="/" class="hover:text-(--accent-color) transition-colors">
+        <a href="/" data-astro-reload class="hover:text-(--accent-color) transition-colors">
           <span>[ Home ]</span>
         </a>
       ) : (
@@ -71,7 +71,7 @@ const isDocsPage = Astro.url.pathname.startsWith('/docs');
   <div class="flex flex-col divide-y-2 divide-(--text-color) font-bold uppercase text-sm">
     {
       isDocsPage ? (
-        <a href="/" class="flex items-center justify-between px-4 py-4 hover:bg-(--invert-bg) hover:text-(--invert-text) transition-colors">
+        <a href="/" data-astro-reload class="flex items-center justify-between px-4 py-4 hover:bg-(--invert-bg) hover:text-(--invert-text) transition-colors">
           <span>[ Home ]</span>
           <Icon name="arrow-left" class="size-4" />
         </a>

@@ -1,0 +1,59 @@
+---
+import PolicyLayout from '../layouts/PolicyLayout.astro';
+
+const sections = [
+  { id: 'gpl-license', label: 'GPL-3.0 licensed' },
+  { id: 'provided-as-is', label: 'Provided as is' },
+  { id: 'your-responsibility', label: 'Your server, your responsibility' },
+  { id: 'this-website', label: 'This website' },
+  { id: 'contact', label: 'Contact' }
+] as const;
+---
+
+<PolicyLayout
+  title="Terms | FBS"
+  description="FBS is free software under the GNU GPL v3 license, provided as is. What that means when you run it."
+  heading="Terms."
+  updated="November 2026"
+  sections={sections}
+>
+  <section id="gpl-license">
+    <h2>The software is GPL-3.0 licensed</h2>
+    <p>
+      <code>fbs-core</code> is free and open-source software licensed under the <a href="https://github.com/i-got-this-faa/fbs-core/blob/master/LICENSE" target="_blank" rel="noreferrer">GNU General Public License v3.0</a>. You may run, study, share, and modify the software in accordance with the terms of the GPL-3.0 license.
+    </p>
+  </section>
+
+  <section id="provided-as-is">
+    <h2>Provided as is</h2>
+    <p>
+      FBS is provided without warranty of any kind. The authors and contributors are not liable for any claim, damage, or data loss arising from its use. See the full license text for details.
+    </p>
+  </section>
+
+  <section id="your-responsibility">
+    <h2>Your server, your responsibility</h2>
+    <p>
+      You operate FBS on infrastructure you control, so you are responsible for securing access and protecting your stored objects:
+    </p>
+    <ul>
+      <li>Keep regular backups of your object data directory and SQLite database.</li>
+      <li>Protect admin Bearer tokens, SigV4 secret keys, and public-read signing secrets.</li>
+      <li>Anyone with a signed public URL or share link can download the target object until it expires or is revoked.</li>
+    </ul>
+  </section>
+
+  <section id="this-website">
+    <h2>This website</h2>
+    <p>
+      This website and its documentation describe FBS as currently implemented. Content may change without notice, and links to external sites are not endorsements.
+    </p>
+  </section>
+
+  <section id="contact">
+    <h2>Contact</h2>
+    <p>
+      Questions about these terms can be raised on the <a href="https://github.com/i-got-this-faa/fbs-core/issues" target="_blank" rel="noreferrer">GitHub repository</a>.
+    </p>
+  </section>
+</PolicyLayout>
