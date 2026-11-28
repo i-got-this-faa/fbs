@@ -1,10 +1,11 @@
 // Interactive ordered 4x4 Bayer dither renderer for the monumental FBS footer wordmark.
 // Renders crisp square industrial cells sampled from the loaded display font,
+// lifts the trailing O, Y, and ! letters upward on scroll reveal,
 // snaps cells ON (accent) / OFF (dithered void) on pointer hover and click,
 // runs a quiet periodic diagonal telemetry sweep when visible, and pauses
 // automatically offscreen, in hidden tabs, or under prefers-reduced-motion.
 
-import { prefersReducedMotion } from './parallax';
+import { clamp, prefersReducedMotion } from './parallax';
 
 interface DitherCell {
   x: number;
@@ -14,6 +15,7 @@ interface DitherCell {
   size: number;
   threshold: number;
   level: number;
+  liftWeight: number;
 }
 
 interface DitherRipple {
@@ -61,6 +63,7 @@ function ambientSweepStrength(nx: number, ny: number, timeSec: number): number {
 export function initFooterDither(): void {
   const container = document.querySelector<HTMLElement>('[data-footer-dither]');
   const canvas = container?.querySelector<HTMLCanvasElement>('[data-footer-dither-canvas]');
+  const footer = document.querySelector<HTMLElement>('[data-site-footer]');
   if (!container || !canvas) return;
 
   const ctx = canvas.getContext('2d');
@@ -73,6 +76,7 @@ export function initFooterDither(): void {
   let width = 0;
   let height = 0;
   let dpr = 1;
+  let maxLiftPx = 0;
   let cells: DitherCell[] = [];
   let isVisible = false;
   let isDocumentHidden = document.hidden;
@@ -80,15 +84,27 @@ export function initFooterDither(): void {
   let lastTimestamp = 0;
   let elapsedSec = 0;
 
+  let targetReveal = 0;
+  let currentReveal = 0;
+
   let pointerActive = false;
   let pointerX = 0;
   let pointerY = 0;
   const ripples: DitherRipple[] = [];
 
+  const getFooterRevealProgress = (): number => {
+    if (!footer) return 1;
+    const footerHeight = Math.max(footer.offsetHeight, 1);
+    const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 0);
+    if (maxScroll <= 0) return 1;
+    const remaining = Math.max(0, maxScroll - window.scrollY);
+    return clamp(1 - remaining / footerHeight, 0, 1);
+  };
+
   const sampleCells = (): void => {
     const rect = container.getBoundingClientRect();
     const nextWidth = Math.max(Math.round(rect.width), 280);
-    const nextHeight = Math.max(Math.round(rect.height), 96);
+    const nextHeight = Math.max(Math.round(rect.height), 120);
 
     width = nextWidth;
     height = nextHeight;
@@ -105,9 +121,9 @@ export function initFooterDither(): void {
     const offCtx = offscreen.getContext('2d', { willReadFrequently: true });
     if (!offCtx) return;
 
-    // Fit bold brutalist wordmark tightly within the canvas bounds
-    let fontSize = Math.min(height * 0.92, width * 0.24);
+    // Reserve top headroom so O, Y, and ! can rise cleanly on scroll without clipping
     const fontStack = "'NeueMontreal', 'Inter', system-ui, sans-serif";
+    let fontSize = Math.min(height * 0.62, width * 0.22);
     offCtx.font = `900 ${fontSize}px ${fontStack}`;
     const measured = offCtx.measureText(text).width;
     if (measured > width * 0.94 && measured > 0) {
@@ -119,7 +135,18 @@ export function initFooterDither(): void {
     offCtx.font = `900 ${fontSize}px ${fontStack}`;
     offCtx.textAlign = 'center';
     offCtx.textBaseline = 'middle';
-    offCtx.fillText(text, width / 2, height * 0.54);
+
+    const baselineY = height * 0.67;
+    maxLiftPx = Math.min(height * 0.32, fontSize * 0.56);
+    offCtx.fillText(text, width / 2, baselineY);
+
+    // Measure letter boundaries for the staggered DEPLOY! rise (O -> Y -> !)
+    const totalW = offCtx.measureText(text).width;
+    const startX = (width - totalW) / 2;
+    const isDeployWordmark = text === 'DEPLOY!';
+    const xAfterDEPL = isDeployWordmark ? startX + offCtx.measureText('DEPL').width : width;
+    const xAfterO = isDeployWordmark ? startX + offCtx.measureText('DEPLO').width : width;
+    const xAfterY = isDeployWordmark ? startX + offCtx.measureText('DEPLOY').width : width;
 
     const imageData = offCtx.getImageData(0, 0, width, height).data;
     const step = width < 480 ? 5 : width < 900 ? 6 : 7;
@@ -130,6 +157,17 @@ export function initFooterDither(): void {
       for (let col = 0, x = Math.floor(step / 2); x < width; col++, x += step) {
         const alpha = imageData[(y * width + x) * 4 + 3] ?? 0;
         if (alpha > 110) {
+          let liftWeight = 0;
+          if (isDeployWordmark) {
+            if (x >= xAfterY) {
+              liftWeight = 1;
+            } else if (x >= xAfterO) {
+              liftWeight = 0.66;
+            } else if (x >= xAfterDEPL) {
+              liftWeight = 0.33;
+            }
+          }
+
           nextCells.push({
             x,
             y,
@@ -137,13 +175,16 @@ export function initFooterDither(): void {
             ny: y / height,
             size: cellSize,
             threshold: bayerThreshold(col, row),
-            level: 0
+            level: 0,
+            liftWeight
           });
         }
       }
     }
 
     cells = nextCells;
+    targetReveal = isReducedMotion ? 0 : getFooterRevealProgress();
+    currentReveal = targetReveal;
     drawFrame(0);
   };
 
@@ -151,11 +192,20 @@ export function initFooterDither(): void {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
+    if (isReducedMotion) {
+      currentReveal = 0;
+    } else if (dtSec > 0) {
+      const revealLerp = Math.min(1, dtSec * 12);
+      currentReveal += (targetReveal - currentReveal) * revealLerp;
+      if (Math.abs(targetReveal - currentReveal) < 0.001) {
+        currentReveal = targetReveal;
+      }
+    }
+
     const hoverRadius = Math.max(width * 0.14, 72);
     const decayRate = dtSec > 0 ? Math.min(1, dtSec * 7.5) : 1;
     const attackRate = dtSec > 0 ? Math.min(1, dtSec * 16) : 1;
 
-    // Advance click shockwaves
     for (let i = ripples.length - 1; i >= 0; i--) {
       const ripple = ripples[i];
       if (!ripple) continue;
@@ -167,16 +217,17 @@ export function initFooterDither(): void {
     }
 
     for (const cell of cells) {
+      const drawY = cell.y - cell.liftWeight * maxLiftPx * currentReveal;
       let targetLevel = 0;
 
       if (!isReducedMotion) {
         if (pointerActive) {
-          const dist = Math.hypot(cell.x - pointerX, cell.y - pointerY);
+          const dist = Math.hypot(cell.x - pointerX, drawY - pointerY);
           targetLevel = Math.max(targetLevel, proximityFalloff(dist, hoverRadius) * 1.15);
         }
 
         for (const ripple of ripples) {
-          const dist = Math.abs(Math.hypot(cell.x - ripple.x, cell.y - ripple.y) - ripple.radius);
+          const dist = Math.abs(Math.hypot(cell.x - ripple.x, drawY - ripple.y) - ripple.radius);
           const ringWidth = Math.max(width * 0.06, 36);
           if (dist < ringWidth) {
             const band = 1 - dist / ringWidth;
@@ -197,13 +248,11 @@ export function initFooterDither(): void {
       const half = cell.size / 2;
       if (cell.level <= 0.04) {
         ctx.fillStyle = BASE_COLOR;
-        ctx.fillRect(cell.x - half, cell.y - half, cell.size, cell.size);
+        ctx.fillRect(cell.x - half, drawY - half, cell.size, cell.size);
       } else if (cell.level < cell.threshold) {
-        // Ordered Bayer frontier: ignite ON in brutalist accent orange
         ctx.fillStyle = ACCENT_COLOR;
-        ctx.fillRect(cell.x - half, cell.y - half, cell.size, cell.size);
+        ctx.fillRect(cell.x - half, drawY - half, cell.size, cell.size);
       }
-      // Else: cell.level >= cell.threshold -> snapped cleanly OFF (void)
     }
   };
 
@@ -243,6 +292,15 @@ export function initFooterDither(): void {
     startLoop();
   };
 
+  const handleScroll = (): void => {
+    if (isReducedMotion) return;
+    targetReveal = getFooterRevealProgress();
+    startLoop();
+  };
+
+  window.addEventListener('scroll', handleScroll, { passive: true });
+  window.addEventListener('resize', handleScroll, { passive: true });
+
   container.addEventListener('pointermove', updatePointer, { passive: true });
   container.addEventListener('pointerenter', updatePointer, { passive: true });
   container.addEventListener('pointerleave', () => {
@@ -266,6 +324,7 @@ export function initFooterDither(): void {
         const entry = entries[0];
         isVisible = entry ? entry.isIntersecting : false;
         if (isVisible) {
+          targetReveal = isReducedMotion ? 0 : getFooterRevealProgress();
           startLoop();
         } else {
           stopLoop();
@@ -293,9 +352,12 @@ export function initFooterDither(): void {
       stopLoop();
       pointerActive = false;
       ripples.length = 0;
+      targetReveal = 0;
+      currentReveal = 0;
       for (const cell of cells) cell.level = 0;
       drawFrame(0);
     } else {
+      targetReveal = getFooterRevealProgress();
       startLoop();
     }
   });

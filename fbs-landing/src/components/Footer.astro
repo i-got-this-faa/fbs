@@ -15,6 +15,12 @@ const resourceLinks = [
   { label: 'GitHub', href: 'https://github.com/i-got-this-faa/fbs-core', external: true },
   { label: 'Dashboard', href: 'https://fastblobstorage.vercel.app/setup', external: true }
 ];
+
+const otherProjects = [
+  { name: 'BoxBox', href: 'https://boxbox.radhey.dev/', about: 'Self-hosted file manager & drive' },
+  { name: 'qckpages', href: 'https://qckpage.jr4.in/', about: 'Publish HTML files as pages in seconds' },
+  { name: 'vigil-owl', href: 'https://vigil-owl.vercel.app/', about: 'Self-hosted NVR with timeline playback' }
+];
 ---
 <footer
   data-site-footer
@@ -105,8 +111,8 @@ const resourceLinks = [
 
   <!-- Structured Top Footer Bar -->
   <div class="relative z-10 w-full border-b-2 border-[#dcdcdc]/20">
-    <div class="mx-auto max-w-[1440px] px-4 py-10 md:px-8 md:py-12 grid grid-cols-1 gap-10 md:grid-cols-12">
-      <div class="md:col-span-5 flex flex-col justify-between gap-6">
+    <div class="mx-auto max-w-[1440px] px-4 py-10 md:px-8 md:py-12 grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-12">
+      <div class="sm:col-span-2 lg:col-span-4 flex flex-col justify-between gap-6">
         <div>
           <a href="/" class="inline-flex items-center gap-3 font-bold uppercase tracking-tight hover:text-(--accent-color) transition-colors">
             <img src="/favicon.svg" alt="" class="size-6" />
@@ -118,7 +124,7 @@ const resourceLinks = [
         </div>
       </div>
 
-      <div class="md:col-span-3 md:col-start-7">
+      <div class="lg:col-span-2 lg:col-start-5">
         <div class="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-(--accent-color)">
           Documentation
         </div>
@@ -135,7 +141,7 @@ const resourceLinks = [
         </ul>
       </div>
 
-      <div class="md:col-span-3">
+      <div class="lg:col-span-2">
         <div class="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-(--accent-color)">
           Resources
         </div>
@@ -157,18 +163,46 @@ const resourceLinks = [
           }
         </ul>
       </div>
+
+      <div class="sm:col-span-2 lg:col-span-4">
+        <div class="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-(--accent-color)">
+          Other Projects
+        </div>
+        <ul class="flex flex-col gap-3">
+          {
+            otherProjects.map((project) => (
+              <li>
+                <a
+                  href={project.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  class="group block"
+                >
+                  <span class="inline-flex items-center gap-1.5 text-xs md:text-sm font-bold uppercase text-[#dcdcdc]/90 group-hover:text-(--accent-color) transition-colors">
+                    <span>{project.name}</span>
+                    <Icon name="arrow-up-right" class="size-3.5" />
+                  </span>
+                  <span class="block text-xs text-[#dcdcdc]/55 leading-snug">
+                    {project.about}
+                  </span>
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
     </div>
   </div>
 
-  <!-- Centerpiece Reactive Ordered-Bayer Dither Wordmark -->
-  <div class="relative z-10 w-full px-4 py-8 md:px-8 md:py-10">
+  <!-- Centerpiece Reactive Ordered-Bayer Dither Wordmark (with rising O, Y, ! on scroll) -->
+  <div class="relative z-10 w-full px-4 py-6 md:px-8 md:py-8">
     <div class="mx-auto max-w-[1440px]">
       <a
         href="/docs/quickstart/"
         data-footer-dither
         data-wordmark="DEPLOY!"
         aria-label="DEPLOY! — Open the FBS Quickstart guide"
-        class="group relative block w-full h-[22vw] min-h-[112px] max-h-[260px] select-none focus-visible:outline-2 focus-visible:outline-(--accent-color)"
+        class="group relative block w-full h-[25vw] min-h-[140px] max-h-[300px] select-none focus-visible:outline-2 focus-visible:outline-(--accent-color)"
       >
         <canvas
           data-footer-dither-canvas
@@ -187,9 +221,21 @@ const resourceLinks = [
 
   <!-- Bottom Industrial Strip -->
   <div class="relative z-10 w-full border-t-2 border-[#dcdcdc]/20">
-    <div class="mx-auto max-w-[1440px] px-4 py-4 md:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-[0.14em] text-[#dcdcdc]/55">
-      <span>FBS // FAST BLOB STORAGE</span>
-      <span>SELF-HOSTED OBJECT STORAGE</span>
+    <div class="mx-auto max-w-[1440px] px-4 py-4 md:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[11px] font-bold uppercase tracking-[0.14em] text-[#dcdcdc]/55">
+      <span>FBS // GPL-3.0 LICENSED</span>
+      <nav aria-label="Legal and disclosure" class="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <a href="/privacy/" class="hover:text-(--accent-color) transition-colors">Privacy</a>
+        <a href="/terms/" class="hover:text-(--accent-color) transition-colors">Terms</a>
+        <a href="/security/" class="hover:text-(--accent-color) transition-colors">Security</a>
+        <a
+          href="https://github.com/jR4dh3y"
+          target="_blank"
+          rel="noreferrer"
+          class="hover:text-(--accent-color) transition-colors"
+        >
+          jR4dh3y
+        </a>
+      </nav>
     </div>
   </div>
 </footer>
