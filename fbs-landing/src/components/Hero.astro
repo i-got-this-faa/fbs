@@ -2,24 +2,26 @@
 import Icon from './Icon.astro';
 ---
 <section class="hero-section min-h-screen relative p-4 md:p-8 flex flex-col justify-end z-10 pt-32 overflow-hidden bg-[#111111] text-[#dcdcdc]" style="--text-color: #dcdcdc; --invert-text: #111111;">
-  <!-- Brutalist video panel -->
+  <!-- Brutalist live WebGL molten-ember panel -->
   <div class="hero-media-panel fixed top-0 right-0 w-full md:w-1/2 h-screen z-0 pointer-events-none overflow-hidden">
     <div
       class="absolute inset-0 overflow-hidden"
-      style="clip-path: polygon(15% 0%, 100% 0%, 100% 100%, 0% 100%);"
+      style="clip-path: polygon(15% 0%, 100% 0%, 100% 100%, 0% 100%); background: radial-gradient(85% 65% at 78% 62%, #48200e 0%, #1d0d08 42%, #070403 82%);"
     >
-      <video
-        class="hero-scroll-video h-full w-full object-cover object-right"
-        src="/images/hero-scroll.mp4"
-        muted
-        playsinline
-        preload="auto"
+      <canvas
+        data-hero-shader
+        class="block h-full w-full opacity-0 data-[shader-ready=true]:opacity-100"
         aria-hidden="true"
-      ></video>
+      ></canvas>
+      <canvas
+        data-hero-embers
+        class="absolute inset-0 block h-full w-full"
+        aria-hidden="true"
+      ></canvas>
     </div>
-    <!-- Hard edge shadow for depth -->
+    <!-- Subtle matte filmic lift matching original hero panel -->
     <div
-      class="absolute inset-0 bg-[#dcdcdc]/10"
+      class="absolute inset-0 bg-[#dcdcdc]/8"
       style="clip-path: polygon(15% 0%, 100% 0%, 100% 100%, 0% 100%);"
     ></div>
   </div>
