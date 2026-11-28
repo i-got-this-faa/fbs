@@ -166,9 +166,14 @@ h1, h2, h3, .brutal-title {
   text-underline-offset: 0.18em;
 }
 
-.doc-content ul,
-.doc-content ol {
+.doc-content ul {
   padding-left: 1.25rem;
+  list-style: square;
+}
+
+.doc-content ol {
+  padding-left: 1.4rem;
+  list-style: decimal;
 }
 
 .doc-content li + li {
@@ -176,10 +181,10 @@ h1, h2, h3, .brutal-title {
 }
 
 .doc-content code:not(pre code) {
-  border: 1px solid var(--text-color);
-  background: var(--invert-bg);
-  color: var(--invert-text);
-  padding: 0.1rem 0.28rem;
+  border: 1px solid color-mix(in srgb, var(--text-color) 28%, transparent);
+  background: color-mix(in srgb, var(--text-color) 8%, transparent);
+  color: var(--text-color);
+  padding: 0.08rem 0.32rem;
   font-size: 0.88em;
 }
 
@@ -282,10 +287,10 @@ h1, h2, h3, .brutal-title {
 }
 
 .policy-content code {
-  border: 1px solid var(--text-color);
-  background: var(--invert-bg);
-  color: var(--invert-text);
-  padding: 0.08rem 0.26rem;
+  border: 1px solid color-mix(in srgb, var(--text-color) 28%, transparent);
+  background: color-mix(in srgb, var(--text-color) 8%, transparent);
+  color: var(--text-color);
+  padding: 0.08rem 0.32rem;
   font-size: 0.88em;
 }
 
