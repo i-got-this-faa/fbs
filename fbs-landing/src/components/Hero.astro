@@ -1,6 +1,7 @@
 ---
+import Icon from './Icon.astro';
 ---
-<main class="hero-section min-h-screen relative p-4 md:p-8 flex flex-col justify-end z-10 pt-32 overflow-hidden bg-[#111111] text-[#dcdcdc]" style="--text-color: #dcdcdc; --invert-text: #111111;">
+<section class="hero-section min-h-screen relative p-4 md:p-8 flex flex-col justify-end z-10 pt-32 overflow-hidden bg-[#111111] text-[#dcdcdc]" style="--text-color: #dcdcdc; --invert-text: #111111;">
   <!-- Brutalist video panel -->
   <div class="hero-media-panel fixed top-0 right-0 w-full md:w-1/2 h-screen z-0 pointer-events-none overflow-hidden">
     <div
@@ -43,8 +44,8 @@
         FBS is a lightweight, single-node storage engine with full S3 compatibility.
       </p>
     </div>
-    <div class="col-span-12 md:col-span-4 md:col-start-9 text-right mt-12 md:mt-0">
-      <i class="ph-fill ph-hard-drives text-[8rem] text-[#dcdcdc] opacity-20"></i>
+    <div class="col-span-12 md:col-span-4 md:col-start-9 flex justify-end mt-12 md:mt-0">
+      <Icon name="hard-drives" class="size-28 md:size-32 text-[#dcdcdc] opacity-20" />
     </div>
   </div>
-</main>
+</section>

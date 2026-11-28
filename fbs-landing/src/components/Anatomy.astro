@@ -1,6 +1,7 @@
 ---
+import Icon from './Icon.astro';
 ---
-<section id="features" class="min-h-screen p-4 md:p-8 relative z-10 my-32">
+<section id="features" class="min-h-screen px-4 py-24 md:px-8 md:py-32 relative z-10">
   <div class="b-grid h-full">
 
     <!-- Sticky Sidebar -->
@@ -42,7 +43,7 @@
 
       <!-- Block 1 -->
       <article class="shape-container p-8 md:p-16 hover:bg-(--accent-color)! hover:text-[#111]! transition-all duration-500 group relative overflow-hidden">
-        <i class="ph-duotone ph-database text-[15rem] absolute -right-10 -bottom-10 opacity-10 group-hover:opacity-30 group-hover:scale-110 transition-all"></i>
+        <Icon name="database" class="size-56 absolute -right-10 -bottom-10 opacity-10 group-hover:opacity-30 group-hover:scale-110 transition-all pointer-events-none" />
         <h3 class="text-4xl md:text-6xl brutal-title mb-4 relative z-10">Single-Node First</h3>
         <p class="text-base md:text-lg max-w-none xl:max-w-3xl font-bold leading-relaxed relative z-10 opacity-70 group-hover:opacity-90">
           FBS is made for one server. It keeps the storage path
@@ -91,7 +92,7 @@
 
       <!-- Block 5 -->
       <article class="shape-container p-8 md:p-16 hover:bg-(--accent-color)! hover:text-[#111]! transition-all duration-500 group relative overflow-hidden">
-        <i class="ph-duotone ph-terminal-window text-[15rem] absolute -right-10 -bottom-10 opacity-10 group-hover:opacity-30 group-hover:scale-110 transition-all"></i>
+        <Icon name="terminal-window" class="size-56 absolute -right-10 -bottom-10 opacity-10 group-hover:opacity-30 group-hover:scale-110 transition-all pointer-events-none" />
         <h3 class="text-4xl md:text-6xl brutal-title mb-4 relative z-10">Reliable Writes</h3>
         <p class="text-base md:text-lg max-w-none xl:max-w-3xl font-bold leading-relaxed relative z-10 opacity-70 group-hover:opacity-90">
           Uploads land in temporary files, move into place atomically, and only become
