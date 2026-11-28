@@ -186,6 +186,7 @@ h1, h2, h3, .brutal-title {
   color: var(--text-color);
   padding: 0.08rem 0.32rem;
   font-size: 0.88em;
+  overflow-wrap: anywhere;
 }
 
 .doc-content pre {
@@ -274,6 +275,11 @@ h1, h2, h3, .brutal-title {
   list-style: square;
 }
 
+.policy-content ol {
+  padding-left: 1.4rem;
+  list-style: decimal;
+}
+
 .policy-content li + li {
   margin-top: 0.4rem;
 }
@@ -292,6 +298,7 @@ h1, h2, h3, .brutal-title {
   color: var(--text-color);
   padding: 0.08rem 0.32rem;
   font-size: 0.88em;
+  overflow-wrap: anywhere;
 }
 
 /* Scroll-over curtain & sticky footer reveal */

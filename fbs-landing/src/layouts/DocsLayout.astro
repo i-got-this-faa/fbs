@@ -123,11 +123,6 @@ const { prev, next } = getDocNeighbors(nav, doc.slug);
           <h1 class="brutal-title max-w-4xl text-4xl md:text-6xl">
             {doc.title}
           </h1>
-          {doc.description && (
-            <p class="mt-4 max-w-2xl text-sm md:text-base leading-relaxed opacity-75">
-              {doc.description}
-            </p>
-          )}
         </header>
 
         <div class="doc-content" set:html={doc.html} />
