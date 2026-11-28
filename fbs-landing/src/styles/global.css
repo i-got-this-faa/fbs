@@ -132,19 +132,24 @@ h1, h2, h3, .brutal-title {
   display: none;
 }
 
+.doc-content h1 + * {
+  margin-top: 0;
+}
+
 .doc-content h2 {
-  margin-top: 3rem;
-  border-top: 2px solid var(--text-color);
-  padding-top: 1.5rem;
-  font-size: clamp(2rem, 5vw, 3.75rem);
+  margin-top: 2.75rem;
+  font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
 }
 
 .doc-content h3 {
-  margin-top: 2.25rem;
+  margin-top: 1.85rem;
   font-family: 'Space Mono', monospace;
-  font-size: 1rem;
+  font-size: 0.95rem;
+  font-weight: 700;
   line-height: 1.35;
-  letter-spacing: 0;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
 }
 
