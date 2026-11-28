@@ -81,6 +81,8 @@ Generate public URLs through the Management API:
 POST /api/management/buckets/{bucket}/objects/{key}/public-url
 ```
 
+To force a download, set `response_content_disposition` when you create the URL. See [Signed Public Object URLs](./management-api.md#signed-public-object-urls) for the request field.
+
 The public read path is reserved, so `public` is not a valid bucket name.
 
 ## Reverse Proxy Notes
@@ -126,6 +128,10 @@ Dev mode requires a localhost-only bind address. Use `--http-addr 127.0.0.1:9000
 ### Management API returns 403
 
 The credentials are valid but the user is inactive or does not have `admin` role. Use an admin key to list or patch users.
+
+### Management API returns 500
+
+The response body is generic on purpose. The server log has an `ERROR` line with the same message, the request `method` and `path`, and the underlying `error`. Search the log for the message from the response body.
 
 ### S3 SigV4 requests fail
 
