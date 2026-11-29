@@ -70,6 +70,8 @@ Tracks multipart upload sessions:
 
 Valid statuses are `active`, `completing`, and `aborted`.
 
+Completion temporarily claims an active upload as `completing`. If a conditional completion fails, its metadata transaction rolls back and the claim returns to `active`, preserving the uploaded parts for retry or abort.
+
 ### `multipart_parts`
 
 Tracks uploaded parts:
@@ -96,6 +98,18 @@ Stores activity events:
 - `actor_user_id`
 - `created_at`
 
+### `share_links`
+
+Stores share links. Rows cascade when their bucket or creator is deleted.
+
+- `code` (primary key)
+- `bucket_name`
+- `object_key`
+- `response_content_disposition`
+- `created_by`
+- `expires_at` (`NULL` means no expiry)
+- `created_at`
+
 ## Disk Layout
 
 The storage engine resolves the configured data directory to an absolute path and creates:
@@ -119,7 +133,7 @@ Object writes are atomic from the perspective of metadata:
 
 - The request body is copied to a temporary file.
 - The temporary file is synced and renamed to a unique final path.
-- Metadata is inserted or upserted.
+- A write transaction checks destination conditions and inserts or upserts metadata.
 - On overwrite, the old backing file is deleted only after the new metadata row is committed.
 
 If the metadata commit fails, the new backing file is deleted.
@@ -169,5 +183,21 @@ Default TTL is `24h`; default cleanup interval is `1h`.
 
 When `FBS_METADATA_CACHE_SIZE` or `--metadata-cache-size` is greater than zero, bucket and object repositories are wrapped in a metadata cache. The default budget is 512 MiB. Set the budget to `0` to disable cache wrappers.
 
-Cache invalidation is handled by repository wrappers and explicit multipart completion cache updates.
+Repository writes and multipart completion invalidate affected entries after their
+commit. In-flight cache misses publish only if the cache revision has not changed;
+otherwise they retry the database lookup. This prevents an older lookup from
+restoring metadata for a replaced or deleted backing file. Bucket invalidation
+also evicts its objects. Entries include checksum and user metadata sizes in their
+approximate memory accounting, and metadata maps are copied on cache access.
+The cache is process-local; writes through another process or direct database
+access do not notify it.
+
+Manual `BEGIN IMMEDIATE` transactions retain their connection through commit or
+rollback. Rollback uses a separate bounded cleanup context, so request cancellation
+cannot return an open transaction to the pool. A connection whose cleanup fails
+is discarded. These changes preserve SQLite's existing `synchronous(NORMAL)`
+power-loss durability policy.
+
+Legacy multipart rows whose checksum algorithm is NULL are read as having no
+selected algorithm, including rows already upgraded by migration 11.
 

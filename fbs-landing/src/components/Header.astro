@@ -1,28 +1,112 @@
 ---
+import Icon from './Icon.astro';
+
 const isDocsPage = Astro.url.pathname.startsWith('/docs');
 ---
 <header class="brutal-header">
-  <a href="/" class="flex items-center gap-4 hover:text-(--accent-color) transition-colors">
+  <a href="/" data-astro-reload class="flex items-center gap-3 md:gap-4 hover:text-(--accent-color) transition-colors">
     <img src="/favicon.svg" alt="" class="size-6" />
     <span class="tracking-tight">FBS</span>
   </a>
-  <nav class="flex items-center gap-6 md:gap-8">
+
+  <nav class="hidden md:flex items-center gap-6 md:gap-8" aria-label="Primary">
     {
       isDocsPage ? (
-        <a href="/" class="hidden md:flex hover:text-(--accent-color) transition-colors">
-          <span>[ Back ]</span>
+        <a href="/" data-astro-reload class="hover:text-(--accent-color) transition-colors">
+          <span>[ Home ]</span>
         </a>
       ) : (
-        <a href="/docs/" class="hidden md:flex hover:text-(--accent-color) transition-colors">
+        <a href="/docs/" class="hover:text-(--accent-color) transition-colors">
           <span>[ Docs ]</span>
         </a>
       )
     }
-    <a href="https://github.com/i-got-this-faa/fbs-core" class="hidden md:flex hover:text-(--accent-color) transition-colors">
-      <span>[ github ]</span>
+    <a href="/docs/quickstart/" class="hover:text-(--accent-color) transition-colors">
+      <span>[ Quickstart ]</span>
     </a>
-    <a href="https://fastblobstorage.vercel.app/setup" class="hidden md:flex hover:text-(--accent-color) transition-colors">
+    <a
+      href="https://github.com/i-got-this-faa/fbs-core"
+      target="_blank"
+      rel="noreferrer"
+      class="hover:text-(--accent-color) transition-colors"
+    >
+      <span>[ GitHub ]</span>
+    </a>
+    <a
+      href="https://fastblobstorage.vercel.app/setup"
+      target="_blank"
+      rel="noreferrer"
+      class="hover:text-(--accent-color) transition-colors"
+    >
       <span>[ Dashboard ]</span>
     </a>
   </nav>
+
+  <button
+    type="button"
+    class="inline-flex md:hidden items-center gap-1.5 border-2 border-(--text-color) bg-transparent px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider text-(--text-color) hover:border-(--accent-color) hover:text-(--accent-color) transition-colors cursor-pointer"
+    aria-label="Toggle navigation menu"
+    aria-expanded="false"
+    aria-controls="mobile-site-nav"
+    data-mobile-nav-toggle
+  >
+    <span data-icon-open class="inline-flex items-center gap-1.5">
+      <Icon name="menu" class="size-4" />
+      <span>Menu</span>
+    </span>
+    <span data-icon-close hidden class="inline-flex items-center gap-1.5">
+      <Icon name="close" class="size-4" />
+      <span>Close</span>
+    </span>
+  </button>
 </header>
+
+<nav
+  id="mobile-site-nav"
+  aria-label="Mobile navigation"
+  hidden
+  data-mobile-nav-drawer
+  class="fixed top-[var(--site-header-height)] left-0 right-0 z-40 border-b-4 border-(--text-color) bg-(--bg-color) text-(--text-color) md:hidden"
+>
+  <div class="flex flex-col divide-y-2 divide-(--text-color) font-bold uppercase text-sm">
+    {
+      isDocsPage ? (
+        <a href="/" data-astro-reload class="flex items-center justify-between px-4 py-4 hover:bg-(--invert-bg) hover:text-(--invert-text) transition-colors">
+          <span>[ Home ]</span>
+          <Icon name="arrow-left" class="size-4" />
+        </a>
+      ) : (
+        <a href="/docs/" class="flex items-center justify-between px-4 py-4 hover:bg-(--invert-bg) hover:text-(--invert-text) transition-colors">
+          <span>[ Docs ]</span>
+          <Icon name="arrow-right" class="size-4" />
+        </a>
+      )
+    }
+    <a href="/docs/quickstart/" class="flex items-center justify-between px-4 py-4 hover:bg-(--invert-bg) hover:text-(--invert-text) transition-colors">
+      <span>[ Quickstart ]</span>
+      <Icon name="arrow-right" class="size-4" />
+    </a>
+    <a href="/docs/s3-api/" class="flex items-center justify-between px-4 py-4 hover:bg-(--invert-bg) hover:text-(--invert-text) transition-colors">
+      <span>[ S3 API ]</span>
+      <Icon name="arrow-right" class="size-4" />
+    </a>
+    <a
+      href="https://github.com/i-got-this-faa/fbs-core"
+      target="_blank"
+      rel="noreferrer"
+      class="flex items-center justify-between px-4 py-4 hover:bg-(--invert-bg) hover:text-(--invert-text) transition-colors"
+    >
+      <span>[ GitHub ]</span>
+      <Icon name="arrow-up-right" class="size-4" />
+    </a>
+    <a
+      href="https://fastblobstorage.vercel.app/setup"
+      target="_blank"
+      rel="noreferrer"
+      class="flex items-center justify-between px-4 py-4 bg-(--accent-color) text-[#111111] hover:opacity-90 transition-opacity"
+    >
+      <span>[ Dashboard ]</span>
+      <Icon name="arrow-up-right" class="size-4" />
+    </a>
+  </div>
+</nav>

@@ -4,10 +4,12 @@
   font-family: 'NeueMontreal';
   src: url('https://cdn.jsdelivr.net/fontsource/fonts/inter@latest/latin-900-normal.woff2') format('woff2');
   font-weight: 900;
+  font-display: swap;
 }
 @font-face {
   font-family: 'Space Mono';
   src: url('https://cdn.jsdelivr.net/fontsource/fonts/space-mono@latest/latin-400-normal.woff2') format('woff2');
+  font-display: swap;
 }
 
 :root {
@@ -61,7 +63,7 @@ h1, h2, h3, .brutal-title {
   left: 0;
   width: 100%;
   height: var(--site-header-height);
-  padding: 0 2rem;
+  padding: 0 1rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -75,43 +77,14 @@ h1, h2, h3, .brutal-title {
   transition: background-color 0.3s ease, border-color 0.3s ease;
 }
 
-.brutal-header button {
-  background: transparent;
-  border: none;
-  color: var(--text-color);
-  font-family: inherit;
-  font-weight: bold;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.brutal-header button:hover {
-  color: var(--accent-color);
+@media (min-width: 768px) {
+  .brutal-header {
+    padding: 0 2rem;
+  }
 }
 
-/* Marquee */
-.marquee {
-  white-space: nowrap;
-  overflow: hidden;
-  display: flex;
-  border-top: 4px solid var(--text-color);
-  border-bottom: 4px solid var(--text-color);
-  padding: 1rem 0;
-  background: var(--invert-bg);
-  color: var(--invert-text);
-  transition: all 0.3s ease;
-}
-.marquee span {
-  display: inline-block;
-  animation: scroll 20s linear infinite;
-  font-size: 3rem;
-  font-weight: 900;
-  padding-right: 2rem;
-}
-@keyframes scroll {
-  0% { transform: translateX(0); }
-  100% { transform: translateX(-100%); }
+[hidden] {
+  display: none !important;
 }
 
 /* Grid layout */
@@ -159,19 +132,24 @@ h1, h2, h3, .brutal-title {
   display: none;
 }
 
+.doc-content h1 + * {
+  margin-top: 0;
+}
+
 .doc-content h2 {
-  margin-top: 3rem;
-  border-top: 2px solid var(--text-color);
-  padding-top: 1.5rem;
-  font-size: clamp(2rem, 5vw, 3.75rem);
+  margin-top: 2.75rem;
+  font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
 }
 
 .doc-content h3 {
-  margin-top: 2.25rem;
+  margin-top: 1.85rem;
   font-family: 'Space Mono', monospace;
-  font-size: 1rem;
+  font-size: 0.95rem;
+  font-weight: 700;
   line-height: 1.35;
-  letter-spacing: 0;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
 }
 
@@ -188,9 +166,14 @@ h1, h2, h3, .brutal-title {
   text-underline-offset: 0.18em;
 }
 
-.doc-content ul,
-.doc-content ol {
+.doc-content ul {
   padding-left: 1.25rem;
+  list-style: square;
+}
+
+.doc-content ol {
+  padding-left: 1.4rem;
+  list-style: decimal;
 }
 
 .doc-content li + li {
@@ -198,11 +181,12 @@ h1, h2, h3, .brutal-title {
 }
 
 .doc-content code:not(pre code) {
-  border: 1px solid var(--text-color);
-  background: var(--invert-bg);
-  color: var(--invert-text);
-  padding: 0.1rem 0.28rem;
+  border: 1px solid color-mix(in srgb, var(--text-color) 28%, transparent);
+  background: color-mix(in srgb, var(--text-color) 8%, transparent);
+  color: var(--text-color);
+  padding: 0.08rem 0.32rem;
   font-size: 0.88em;
+  overflow-wrap: anywhere;
 }
 
 .doc-content pre {
@@ -248,4 +232,158 @@ h1, h2, h3, .brutal-title {
   border-color: var(--accent-color);
   color: var(--accent-color);
   opacity: 1;
+}
+
+/* Clean, restrained legal/policy typography (no giant h2s or double borders) */
+.policy-content {
+  font-size: 0.95rem;
+  line-height: 1.8;
+}
+
+.policy-content section {
+  scroll-margin-top: 6rem;
+}
+
+.policy-content section + section {
+  margin-top: 2.5rem;
+}
+
+.policy-content h2 {
+  font-family: 'Space Mono', monospace;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 0.75rem;
+  color: var(--text-color);
+}
+
+.policy-content p,
+.policy-content li {
+  color: color-mix(in srgb, var(--text-color) 84%, transparent);
+}
+
+.policy-content p + p,
+.policy-content p + ul,
+.policy-content ul + p {
+  margin-top: 0.85rem;
+}
+
+.policy-content ul {
+  padding-left: 1.25rem;
+  list-style: square;
+}
+
+.policy-content ol {
+  padding-left: 1.4rem;
+  list-style: decimal;
+}
+
+.policy-content li + li {
+  margin-top: 0.4rem;
+}
+
+.policy-content a {
+  color: var(--accent-color);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.2em;
+}
+
+.policy-content code {
+  border: 1px solid color-mix(in srgb, var(--text-color) 28%, transparent);
+  background: color-mix(in srgb, var(--text-color) 8%, transparent);
+  color: var(--text-color);
+  padding: 0.08rem 0.32rem;
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+
+/* Scroll-over curtain & sticky footer reveal */
+.page-curtain {
+  position: relative;
+  z-index: 10;
+  min-height: 100vh;
+  background-color: var(--bg-color);
+  border-bottom: 2px solid var(--text-color);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.38);
+}
+
+.site-footer {
+  position: relative;
+  z-index: 0;
+}
+
+@media (min-height: 640px) {
+  .site-footer {
+    position: sticky;
+    bottom: 0;
+  }
+}
+
+/* Shiki code blocks with brutalist header bar & copy button */
+.doc-code-block {
+  margin-top: 1.35rem;
+  border: 2px solid var(--text-color);
+  background: #0d1117;
+}
+
+.doc-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 2px solid var(--text-color);
+  background: var(--invert-bg);
+  color: var(--invert-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.doc-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.doc-code-copy:hover,
+.doc-code-copy[data-copied='true'] {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: #111111;
+}
+
+.doc-content .doc-code-block pre {
+  margin-top: 0;
+  border: 0;
+  padding: 1rem 1.1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

@@ -2,14 +2,15 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Header from '../components/Header.astro';
 import Hero from '../components/Hero.astro';
-import Marquee from '../components/Marquee.astro';
 import Anatomy from '../components/Anatomy.astro';
 import Footer from '../components/Footer.astro';
 ---
 
 <BaseLayout title="FBS — S3-Compatible Object Storage">
   <Header />
-  <Hero />
-  <Anatomy />
+  <main class="page-curtain">
+    <Hero />
+    <Anatomy />
+  </main>
   <Footer />
 </BaseLayout>
