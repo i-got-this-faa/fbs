@@ -1,3 +1,8 @@
+export interface ModalDialogOptions {
+	onclose: () => void;
+	dismissible?: boolean;
+}
+
 const FOCUSABLE_SELECTOR = [
 	'a[href]',
 	'area[href]',
@@ -8,81 +13,217 @@ const FOCUSABLE_SELECTOR = [
 	'[tabindex]:not([tabindex="-1"])'
 ].join(',');
 
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
+const activeDialogs: HTMLDialogElement[] = [];
+const inertRefCounts = new WeakMap<HTMLElement, number>();
+
+function isElementVisible(el: HTMLElement): boolean {
+	if (el.hasAttribute('hidden') || el.closest('[hidden]') || el.closest('[inert]')) {
+		return false;
+	}
+	if (typeof getComputedStyle === 'function') {
+		const style = getComputedStyle(el);
+		if (style.display === 'none' || style.visibility === 'hidden') {
+			return false;
+		}
+	}
+	return true;
+}
+
+export function getFocusableElements(container: HTMLElement): HTMLElement[] {
 	return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-		(el) => el.tabIndex !== -1 && !el.hasAttribute('disabled') && !el.closest('[inert]')
+		(el) => el.tabIndex !== -1 && !el.hasAttribute('disabled') && isElementVisible(el)
 	);
 }
 
+function focusInitialElement(container: HTMLElement): void {
+	const focusable = getFocusableElements(container);
+	const active = document.activeElement;
+	if (
+		active instanceof HTMLElement &&
+		active !== container &&
+		container.contains(active) &&
+		focusable.includes(active)
+	) {
+		return;
+	}
+
+	const autofocusTarget = focusable.find((el) => el.hasAttribute('autofocus'));
+	if (autofocusTarget) {
+		autofocusTarget.focus();
+	} else if (focusable.length > 0) {
+		focusable[0].focus();
+	} else {
+		container.focus();
+	}
+}
+
+function inertBackgroundAncestors(dialog: HTMLElement): HTMLElement[] {
+	const inerted: HTMLElement[] = [];
+	let current: HTMLElement | null = dialog;
+
+	while (current && current !== document.body && current.parentElement) {
+		for (const sibling of Array.from(current.parentElement.children)) {
+			if (!(sibling instanceof HTMLElement) || sibling === current) continue;
+			const count = inertRefCounts.get(sibling) ?? 0;
+			if (count === 0 && sibling.hasAttribute('inert')) {
+				// Respect pre-existing inert state owned elsewhere.
+				continue;
+			}
+			if (count === 0) {
+				sibling.setAttribute('inert', '');
+			}
+			inertRefCounts.set(sibling, count + 1);
+			inerted.push(sibling);
+		}
+		current = current.parentElement;
+	}
+
+	return inerted;
+}
+
+function restoreInertAncestors(elements: HTMLElement[]): void {
+	for (const el of elements) {
+		const count = inertRefCounts.get(el) ?? 0;
+		if (count <= 1) {
+			inertRefCounts.delete(el);
+			el.removeAttribute('inert');
+		} else {
+			inertRefCounts.set(el, count - 1);
+		}
+	}
+}
+
 /**
- * Svelte action for modal dialogs: moves focus inside on mount, keeps Tab
- * cycling within the dialog, marks sibling background subtrees inert, and
- * restores focus to the previously focused element on destroy.
+ * Svelte action for native `<dialog>` modals: opens in the top layer via
+ * `showModal()` (with ancestor-wide `inert` fallback), enters focus
+ * immediately, traps Tab/Shift+Tab and `focusin` inside the dialog, handles
+ * Escape/`cancel` and backdrop clicks while respecting `dismissible`, and
+ * restores focus to the trigger element on destroy.
  */
-export function trapFocus(node: HTMLElement) {
+export function modalDialog(dialog: HTMLDialogElement, options: ModalDialogOptions) {
+	let currentOptions = options;
 	const previousFocus =
 		document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
-	// Mark siblings of the nearest dialog root inert so background controls cannot be reached.
-	const dialogRoot = node.closest<HTMLElement>('[role="dialog"]') ?? node;
-	const inerted: HTMLElement[] = [];
-	if (dialogRoot.parentElement) {
-		for (const sibling of Array.from(dialogRoot.parentElement.children)) {
-			if (
-				sibling instanceof HTMLElement &&
-				sibling !== dialogRoot &&
-				!sibling.hasAttribute('inert')
-			) {
-				sibling.setAttribute('inert', '');
-				inerted.push(sibling);
-			}
+	let fallbackInerted: HTMLElement[] = [];
+	if (typeof dialog.showModal === 'function') {
+		if (!dialog.open) {
+			dialog.showModal();
 		}
+	} else {
+		fallbackInerted = inertBackgroundAncestors(dialog);
 	}
 
-	const focusFirst = () => {
-		const focusable = getFocusableElements(node);
-		if (focusable.length > 0) {
-			focusable[0].focus();
-		} else {
-			node.focus();
-		}
-	};
+	activeDialogs.push(dialog);
+	focusInitialElement(dialog);
 
-	const rafId = requestAnimationFrame(focusFirst);
+	const isTopmost = () => activeDialogs[activeDialogs.length - 1] === dialog;
 
 	const handleKeydown = (event: KeyboardEvent) => {
-		if (event.key !== 'Tab') return;
-		const focusable = getFocusableElements(node);
-		if (focusable.length === 0) {
+		if (!isTopmost()) return;
+
+		if (event.key === 'Escape') {
 			event.preventDefault();
-			node.focus();
+			if (currentOptions.dismissible !== false) {
+				currentOptions.onclose();
+			}
 			return;
 		}
+
+		if (event.key !== 'Tab') return;
+
+		const focusable = getFocusableElements(dialog);
+		if (focusable.length === 0) {
+			event.preventDefault();
+			dialog.focus();
+			return;
+		}
+
 		const first = focusable[0];
 		const last = focusable[focusable.length - 1];
 		const active = document.activeElement;
 
 		if (event.shiftKey) {
-			if (active === first || !node.contains(active)) {
+			if (active === first || !(active instanceof Node) || !dialog.contains(active)) {
 				event.preventDefault();
 				last.focus();
 			}
-		} else if (active === last || !node.contains(active)) {
+		} else if (active === last || !(active instanceof Node) || !dialog.contains(active)) {
 			event.preventDefault();
 			first.focus();
 		}
 	};
 
-	node.addEventListener('keydown', handleKeydown);
+	const handleFocusIn = (event: FocusEvent) => {
+		if (!isTopmost()) return;
+		const target = event.target;
+		if (target instanceof Node && !dialog.contains(target)) {
+			focusInitialElement(dialog);
+		}
+	};
+
+	const handleCancel = (event: Event) => {
+		event.preventDefault();
+		if (isTopmost() && currentOptions.dismissible !== false) {
+			currentOptions.onclose();
+		}
+	};
+
+	let pointerDownOnBackdrop = false;
+
+	const handlePointerDown = (event: PointerEvent) => {
+		pointerDownOnBackdrop = event.target === dialog;
+	};
+
+	const handlePointerCancel = () => {
+		pointerDownOnBackdrop = false;
+	};
+
+	const handleClick = (event: MouseEvent) => {
+		const shouldDismiss =
+			pointerDownOnBackdrop &&
+			event.target === dialog &&
+			isTopmost() &&
+			currentOptions.dismissible !== false;
+		pointerDownOnBackdrop = false;
+		if (shouldDismiss) {
+			currentOptions.onclose();
+		}
+	};
+
+	document.addEventListener('keydown', handleKeydown);
+	document.addEventListener('focusin', handleFocusIn);
+	dialog.addEventListener('cancel', handleCancel);
+	dialog.addEventListener('pointerdown', handlePointerDown);
+	dialog.addEventListener('pointercancel', handlePointerCancel);
+	dialog.addEventListener('click', handleClick);
 
 	return {
+		update(nextOptions: ModalDialogOptions) {
+			currentOptions = nextOptions;
+		},
 		destroy() {
-			cancelAnimationFrame(rafId);
-			node.removeEventListener('keydown', handleKeydown);
-			for (const el of inerted) {
-				el.removeAttribute('inert');
+			document.removeEventListener('keydown', handleKeydown);
+			document.removeEventListener('focusin', handleFocusIn);
+			dialog.removeEventListener('cancel', handleCancel);
+			dialog.removeEventListener('pointerdown', handlePointerDown);
+			dialog.removeEventListener('pointercancel', handlePointerCancel);
+			dialog.removeEventListener('click', handleClick);
+
+			const idx = activeDialogs.lastIndexOf(dialog);
+			if (idx !== -1) {
+				activeDialogs.splice(idx, 1);
 			}
-			if (previousFocus && previousFocus.isConnected) {
+
+			if (dialog.open && typeof dialog.close === 'function') {
+				dialog.close();
+			}
+			restoreInertAncestors(fallbackInerted);
+
+			const nextTop = activeDialogs[activeDialogs.length - 1];
+			if (nextTop) {
+				focusInitialElement(nextTop);
+			} else if (previousFocus && previousFocus.isConnected) {
 				previousFocus.focus();
 			}
 		}

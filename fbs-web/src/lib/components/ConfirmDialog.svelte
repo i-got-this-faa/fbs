@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { trapFocus } from '$lib/utils/focus-trap';
+	import { modalDialog } from '$lib/utils/focus-trap';
 
 	interface Props {
 		open: boolean;
@@ -24,39 +24,19 @@
 		onconfirm,
 		oncancel
 	}: Props = $props();
+
+	const titleId = $props.id();
 </script>
 
-<svelte:window
-	onkeydown={(e) => {
-		if (open && e.key === 'Escape' && !loading) oncancel();
-	}}
-/>
-
 {#if open}
-	<!-- Backdrop -->
-	<div
-		class="fixed inset-0 z-50 flex items-center justify-center"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="confirm-dialog-title"
+	<dialog
+		use:modalDialog={{ onclose: oncancel, dismissible: !loading }}
+		tabindex="-1"
+		aria-labelledby={titleId}
+		class="m-auto max-h-[calc(100dvh-3rem)] w-[calc(100%-2rem)] max-w-md overflow-hidden rounded-xl border border-surface-700 bg-surface-900 p-0 text-surface-100 shadow-2xl shadow-black/40 outline-none backdrop:bg-black/60 backdrop:backdrop-blur-sm"
 	>
-		<!-- Overlay -->
-		<button
-			class="absolute inset-0 bg-black/60 backdrop-blur-sm"
-			onclick={() => {
-				if (!loading) oncancel();
-			}}
-			aria-label="Close dialog"
-			tabindex="-1"
-		></button>
-
-		<!-- Dialog -->
-		<div
-			use:trapFocus
-			tabindex="-1"
-			class="relative z-10 w-full max-w-md rounded-xl border border-surface-700 bg-surface-900 p-6 shadow-2xl shadow-black/40 outline-none"
-		>
-			<h2 id="confirm-dialog-title" class="text-base font-semibold text-surface-100">
+		<div class="max-h-[calc(100dvh-3rem)] overflow-y-auto p-6">
+			<h2 id={titleId} class="text-base font-semibold text-surface-100">
 				{title}
 			</h2>
 			{#if description}
@@ -73,6 +53,7 @@
 
 			<div class="mt-6 flex items-center justify-end gap-3">
 				<button
+					type="button"
 					onclick={oncancel}
 					disabled={loading}
 					class="rounded-lg px-4 py-2 text-sm font-medium text-surface-400 transition-colors hover:bg-surface-800 hover:text-surface-200 disabled:opacity-50"
@@ -80,6 +61,7 @@
 					Cancel
 				</button>
 				<button
+					type="button"
 					onclick={onconfirm}
 					disabled={loading}
 					class="rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50
@@ -95,5 +77,5 @@
 				</button>
 			</div>
 		</div>
-	</div>
+	</dialog>
 {/if}
