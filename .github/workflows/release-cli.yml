@@ -1,0 +1,148 @@
+name: Publish CLI binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing published release tag to attach CLI assets to (for example v0.3.1). Builds the git ref this workflow is run from (select main in the dispatch UI). Does not create, retag, or publish a release."
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-cli-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Validate target release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Resolve and validate the published release
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            tag="$(printf '%s' "${INPUT_TAG}" | tr -d '[:space:]')"
+          else
+            tag="${REF_NAME}"
+          fi
+          if [[ ! "${tag}" =~ ^v[0-9]+ ]]; then
+            echo "error: invalid release tag: ${tag}" >&2
+            exit 1
+          fi
+          draft="$(gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft)"
+          if [[ "${draft}" != "false" ]]; then
+            echo "error: refusing to attach assets to draft or missing release ${tag}" >&2
+            exit 1
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+
+  build:
+    name: Build ${{ matrix.asset }}
+    needs: resolve
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset: fbs-linux-amd64
+            binary: fbs
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            asset: fbs-linux-arm64
+            binary: fbs
+          - os: macos-13
+            target: x86_64-apple-darwin
+            asset: fbs-darwin-amd64
+            binary: fbs
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset: fbs-darwin-arm64
+            binary: fbs
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: fbs-windows-amd64.exe
+            binary: fbs.exe
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            asset: fbs-windows-arm64.exe
+            binary: fbs.exe
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Require fbs-cli sources
+        shell: bash
+        run: |
+          if [[ ! -f fbs-cli/Cargo.toml ]]; then
+            echo "error: fbs-cli is not in this git ref. Dispatch the workflow from main (or another revision that contains fbs-cli), not from a pre-monorepo tag." >&2
+            exit 1
+          fi
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build release binary
+        working-directory: fbs-cli
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Stage asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="fbs-cli/target/${{ matrix.target }}/release/${{ matrix.binary }}"
+          mkdir -p dist
+          cp "${src}" "dist/${{ matrix.asset }}"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Upload assets to the release
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        working-directory: dist
+        run: sha256sum * | tee sha256sums.txt
+
+      - name: Upload assets to the existing published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          draft="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft)"
+          if [[ "${draft}" != "false" ]]; then
+            echo "error: refusing to attach assets to draft release ${TAG}" >&2
+            exit 1
+          fi
+          gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
