@@ -94,10 +94,10 @@ curl http://127.0.0.1:9000/api/management/keys \
 
 If you are using `fbs-web`, start it separately and point it at this backend.
 
-From the sibling `fbs-web` checkout:
+From the `fbs-web/` directory in this repository:
 
 ```bash
-cd ../fbs-web
+cd fbs-web
 bun install
 bun run dev -- --host 127.0.0.1
 ```

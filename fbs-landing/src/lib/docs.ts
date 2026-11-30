@@ -30,7 +30,7 @@ export type DocNavSection = {
   items: DocNavItem[];
 };
 
-const REPO_BLOB_BASE = 'https://github.com/i-got-this-faa/fbs-core/blob/master';
+const REPO_BLOB_BASE = 'https://github.com/i-got-this-faa/fbs/blob/main';
 const docsDirectory = resolveDocsDirectory();
 
 const docMeta: Record<string, Omit<DocNavItem, 'slug'>> = {
@@ -152,7 +152,8 @@ export async function getDocPage(slug: string): Promise<DocPage> {
   const markdown = readFileSync(join(docsDirectory, `${normalizedSlug}.md`), 'utf8');
   const rendered = await marked.parse(markdown);
   const highlighted = await highlightCodeBlocks(rendered);
-  const linked = normalizeDocLinks(highlighted, new Set(getDocSlugs()));
+  const publicSlugs = new Set(getDocNav().map((item) => item.slug));
+  const linked = normalizeDocLinks(highlighted, publicSlugs);
   const { html, headings } = addHeadingIds(linked);
   const meta = docMeta[normalizedSlug] ?? {
     title: titleFromMarkdown(markdown) ?? titleFromSlug(normalizedSlug),
@@ -168,12 +169,14 @@ export async function getDocPage(slug: string): Promise<DocPage> {
 }
 
 function resolveDocsDirectory(): string {
-  const directory = resolve(process.cwd(), 'docs');
-  if (!existsSync(directory)) {
-    throw new Error('Unable to find local docs directory.');
+  const candidates = [resolve(process.cwd(), 'docs'), resolve(process.cwd(), '..', 'docs')];
+  for (const directory of candidates) {
+    if (existsSync(directory)) {
+      return directory;
+    }
   }
 
-  return directory;
+  throw new Error('Unable to find docs directory.');
 }
 
 function addHeadingIds(html: string): { html: string; headings: DocHeading[] } {
