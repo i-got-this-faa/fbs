@@ -33,11 +33,12 @@ import type { CreateShareLinkRequest, ShareLink } from '$lib/types/api';
 import { MockShareLinks } from './mock-share-links';
 import { createMockGrantBatch } from './mock-grants';
 import { mergeGrants } from '$lib/utils/grants';
+import { safeRandomId } from '$lib/utils/crypto';
 
 /** Simulates network delay */
 const delay = (ms = 200) => new Promise((r) => setTimeout(r, ms + Math.random() * 100));
 
-const randomId = () => crypto.randomUUID();
+const randomId = () => safeRandomId();
 const isoNow = () => new Date().toISOString();
 const isoAgo = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
 
@@ -270,9 +271,9 @@ export class MockFbsClient implements FbsClient {
 		await delay();
 		this.shareLinks.remove(code);
 	}
-	private buckets = [...MOCK_BUCKETS];
-	private objects = [...MOCK_OBJECTS];
-	private keys = [...MOCK_KEYS];
+	private buckets = structuredClone(MOCK_BUCKETS);
+	private objects = structuredClone(MOCK_OBJECTS);
+	private keys = structuredClone(MOCK_KEYS);
 	private grants: BucketGrant[] = [
 		{
 			id: 'gnt_001',
@@ -674,10 +675,10 @@ export class MockFbsClient implements FbsClient {
 		this.keys.push(key);
 		return {
 			key,
-			bearerToken: `AKFBS${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}.${crypto.randomUUID().replace(/-/g, '')}`,
+			bearerToken: `AKFBS${safeRandomId().replace(/-/g, '').slice(0, 20)}.${safeRandomId().replace(/-/g, '')}`,
 			sigV4: {
 				accessKeyId: key.sigV4AccessKeyId,
-				secretKey: `fbs_${crypto.randomUUID().replace(/-/g, '')}`
+				secretKey: `fbs_${safeRandomId().replace(/-/g, '')}`
 			}
 		};
 	}

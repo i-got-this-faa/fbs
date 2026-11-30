@@ -4,19 +4,38 @@
 
 	const { error }: { error: unknown } = $props();
 
-	const parsedError = $derived.by((): App.Error => {
-		if (isHttpError(error)) {
-			return error.body;
+	function parseAppError(value: unknown): App.Error {
+		if (isHttpError(value)) {
+			return parseAppError(value.body);
 		}
 
-		console.error(error);
+		if (value && typeof value === 'object' && 'message' in value) {
+			const record = value as Partial<App.Error>;
+			if (typeof record.message === 'string' && record.message.trim().length > 0) {
+				return {
+					message: record.message,
+					kind: typeof record.kind === 'string' && record.kind ? record.kind : 'Error',
+					timestamp: typeof record.timestamp === 'number' ? record.timestamp : Date.now()
+				};
+			}
+		}
+
+		if (value instanceof Error && value.message) {
+			return {
+				message: value.message,
+				kind: value.name || 'Error',
+				timestamp: Date.now()
+			};
+		}
 
 		return {
 			message: 'Unknown error',
 			kind: 'UnknownError',
 			timestamp: Date.now()
 		};
-	});
+	}
+
+	const parsedError = $derived(parseAppError(error));
 </script>
 
 <div class="flex min-h-[60vh] items-center justify-center">

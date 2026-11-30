@@ -30,7 +30,7 @@ export type DocNavSection = {
   items: DocNavItem[];
 };
 
-const REPO_BLOB_BASE = 'https://github.com/i-got-this-faa/fbs/blob/main';
+const REPO_BLOB_BASE = 'https://github.com/i-got-this-faa/fbs-core/blob/main';
 const docsDirectory = resolveDocsDirectory();
 
 const docMeta: Record<string, Omit<DocNavItem, 'slug'>> = {

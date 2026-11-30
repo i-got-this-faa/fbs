@@ -59,9 +59,17 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          PUBLISH_LATEST: ${{ inputs.publish_latest }}
           RUN_ID: ${{ github.run_id }}
         run: |
-          tag="${INPUT_TAG:-dispatch-${RUN_ID}}"
+          tag="$(printf '%s' "${INPUT_TAG}" | tr -d '[:space:]')"
+          if [[ -z "${tag}" ]]; then
+            tag="dispatch-${RUN_ID}"
+          fi
+          if [[ "${tag,,}" == "latest" && "${PUBLISH_LATEST}" != "true" ]]; then
+            echo "error: tag=latest requires publish_latest=true" >&2
+            exit 1
+          fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
       - name: Extract Docker metadata

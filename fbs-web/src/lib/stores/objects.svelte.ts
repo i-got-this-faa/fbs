@@ -76,6 +76,7 @@ class ObjectsStore {
 			this.isLoadingMore = true;
 		} else {
 			this.isLoading = true;
+			this.isLoadingMore = false;
 		}
 		this.error = null;
 
@@ -128,11 +129,8 @@ class ObjectsStore {
 			this.error = err instanceof Error ? err.message : 'Failed to load objects';
 		} finally {
 			if (generation === this.loadGeneration) {
-				if (append) {
-					this.isLoadingMore = false;
-				} else {
-					this.isLoading = false;
-				}
+				this.isLoading = false;
+				this.isLoadingMore = false;
 			}
 		}
 	}
@@ -250,32 +248,42 @@ class ObjectsStore {
 
 	async remove(key: string): Promise<boolean> {
 		const client = this.connection.client;
-		if (!client) return false;
+		const bucket = this.currentBucket;
+		if (!client || !bucket) return false;
 
 		try {
-			await client.deleteObject(this.currentBucket, key);
-			this.items = this.items.filter((o) => o.key !== key);
-			this.selectedKeys = this.selectedKeys.filter((selectedKey) => selectedKey !== key);
+			await client.deleteObject(bucket, key);
+			if (this.currentBucket === bucket && this.connection.client === client) {
+				this.items = this.items.filter((o) => o.key !== key);
+				this.selectedKeys = this.selectedKeys.filter((selectedKey) => selectedKey !== key);
+			}
 			return true;
 		} catch (err) {
-			this.error = err instanceof Error ? err.message : 'Failed to delete object';
+			if (this.currentBucket === bucket && this.connection.client === client) {
+				this.error = err instanceof Error ? err.message : 'Failed to delete object';
+			}
 			return false;
 		}
 	}
 
 	async removeMany(keys: string[]): Promise<boolean> {
 		const client = this.connection.client;
-		if (!client) return false;
+		const bucket = this.currentBucket;
+		if (!client || !bucket) return false;
 		if (keys.length === 0) return true;
 
 		try {
-			await client.deleteObjects(this.currentBucket, keys);
-			const keySet = new Set(keys);
-			this.items = this.items.filter((object) => !keySet.has(object.key));
-			this.clearSelection();
+			await client.deleteObjects(bucket, keys);
+			if (this.currentBucket === bucket && this.connection.client === client) {
+				const keySet = new Set(keys);
+				this.items = this.items.filter((object) => !keySet.has(object.key));
+				this.clearSelection();
+			}
 			return true;
 		} catch (err) {
-			this.error = err instanceof Error ? err.message : 'Failed to delete selected objects';
+			if (this.currentBucket === bucket && this.connection.client === client) {
+				this.error = err instanceof Error ? err.message : 'Failed to delete selected objects';
+			}
 			return false;
 		}
 	}
@@ -285,24 +293,35 @@ class ObjectsStore {
 		destinationKey: string,
 		destinationBucket = this.currentBucket,
 		metadataDirective: 'COPY' | 'REPLACE' = 'COPY',
-		contentType?: string
+		contentType?: string,
+		sourceBucket = this.currentBucket
 	): Promise<boolean> {
 		const client = this.connection.client;
-		if (!client) return false;
+		const activeBucket = this.currentBucket;
+		const activePrefix = this.currentPrefix;
+		if (!client || !sourceBucket) return false;
 
 		try {
 			await client.copyObject({
-				sourceBucket: this.currentBucket,
+				sourceBucket,
 				sourceKey,
 				destinationBucket,
 				destinationKey,
 				metadataDirective,
 				contentType
 			});
-			await this.load(this.currentBucket, this.currentPrefix);
+			if (
+				this.connection.client === client &&
+				this.currentBucket === activeBucket &&
+				this.currentPrefix === activePrefix
+			) {
+				await this.load(activeBucket, activePrefix);
+			}
 			return true;
 		} catch (err) {
-			this.error = err instanceof Error ? err.message : 'Failed to copy object';
+			if (this.connection.client === client && this.currentBucket === activeBucket) {
+				this.error = err instanceof Error ? err.message : 'Failed to copy object';
+			}
 			return false;
 		}
 	}

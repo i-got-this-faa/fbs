@@ -36,23 +36,20 @@ compat/s3-tests/         optional ceph/s3-tests runner (not vendored)
 
 ## Tests
 
-The repository targets Go 1.27. Docker builds and the Nix development shell
-use the same minor version. Confirm the active toolchain before running local
-checks:
+The Go server targets Go 1.27. Docker builds and the Nix development shell
+use the same minor version. Run the Go and proof commands below from inside
+`fbs-core/`:
 
 ```bash
+cd fbs-core
 go version
-```
-
-Run all tests:
-
-```bash
 go test ./...
 ```
 
-CI also runs these lint checks. Run them before you push:
+CI also runs these lint checks from `fbs-core/`. Run them before you push:
 
 ```bash
+cd fbs-core
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags testendpoints ./...
 go run golang.org/x/tools/cmd/deadcode@v0.50.0 -test ./...   # must print nothing
@@ -78,9 +75,10 @@ tests into a table must preserve distinct boundaries: an ordinary TTL limit and
 integer overflow, for example, still need separate rows. Prefer checking behavior
 over comparing defaults to the same constants used to initialize them.
 
-Run the focused regression-sensitivity proof with Go and Python 3:
+Run the focused regression-sensitivity proof with Go and Python 3 (from `fbs-core/`):
 
 ```bash
+cd fbs-core
 python3 scripts/verify-test-regressions.py
 ```
 
@@ -102,9 +100,10 @@ The process test launcher strips inherited `FBS_*` variables and gives each chil
 its own working directory. Supply configuration overrides explicitly; never run
 startup reconciliation against a developer's inherited data directory.
 
-For an isolated HTTP proof against the normal compiled server:
+For an isolated HTTP proof against the normal compiled server (from `fbs-core/`):
 
 ```bash
+cd fbs-core
 python3 scripts/prove-production-audit.py
 # or: python3 scripts/prove-production-audit.py --binary /path/to/fbs
 ```
@@ -118,7 +117,8 @@ job runs both scripts and uploads their output as `production-regression-proof`.
 
 ### External S3 compatibility suite (ceph/s3-tests)
 
-Shared team harness under `fbs-core/compat/s3-tests/` (tracked in git). It clones
+Shared team harness under `fbs-core/compat/s3-tests/` (tracked in git). Run these
+commands from the repository root; the script clones
 [ceph/s3-tests](https://github.com/ceph/s3-tests) into a local `.workdir/`
 and runs it against a temporary fbs-core process (or an external endpoint).
 

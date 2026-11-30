@@ -373,7 +373,11 @@ export class FbsApiClient implements FbsClient {
 	): Promise<void> {
 		const contentType = req.contentType ?? 'application/octet-stream';
 		const fileName = req.fileName ?? keyFileName(req.key);
-		const partSize = Math.max(1, options?.partSizeBytes ?? DEFAULT_MULTIPART_PART_SIZE_BYTES);
+		const partSize = Math.max(
+			1,
+			options?.partSizeBytes ?? DEFAULT_MULTIPART_PART_SIZE_BYTES,
+			Math.ceil(body.size / 10000)
+		);
 		const concurrency = Math.max(1, options?.concurrency ?? DEFAULT_MULTIPART_CONCURRENCY);
 		const partCount = Math.ceil(body.size / partSize);
 		const uploadPath = `/${encodeBucketName(req.bucket)}/${encodeObjectKeyPath(req.key)}`;

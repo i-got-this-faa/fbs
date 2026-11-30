@@ -1,8 +1,20 @@
+let headerNavController: AbortController | null = null;
+
 export function initHeaderNav(): void {
   const toggleButton = document.querySelector<HTMLButtonElement>('[data-mobile-nav-toggle]');
   const drawer = document.querySelector<HTMLElement>('[data-mobile-nav-drawer]');
-  if (!toggleButton || !drawer || toggleButton.dataset.navBound === 'true') return;
+  if (!toggleButton || !drawer) {
+    headerNavController?.abort();
+    headerNavController = null;
+    return;
+  }
+  if (toggleButton.dataset.navBound === 'true') return;
   toggleButton.dataset.navBound = 'true';
+
+  headerNavController?.abort();
+  const controller = new AbortController();
+  headerNavController = controller;
+  const { signal } = controller;
 
   const openIcon = toggleButton.querySelector<HTMLElement>('[data-icon-open]');
   const closeIcon = toggleButton.querySelector<HTMLElement>('[data-icon-close]');
@@ -14,24 +26,36 @@ export function initHeaderNav(): void {
     if (closeIcon) closeIcon.hidden = !open;
   };
 
-  toggleButton.addEventListener('click', () => {
-    const isOpen = toggleButton.getAttribute('aria-expanded') === 'true';
-    setOpen(!isOpen);
-  });
+  toggleButton.addEventListener(
+    'click',
+    () => {
+      const isOpen = toggleButton.getAttribute('aria-expanded') === 'true';
+      setOpen(!isOpen);
+    },
+    { signal }
+  );
 
-  drawer.addEventListener('click', (event) => {
-    const target = event.target;
-    if (target instanceof HTMLElement && target.closest('a')) {
-      setOpen(false);
-    }
-  });
+  drawer.addEventListener(
+    'click',
+    (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('a')) {
+        setOpen(false);
+      }
+    },
+    { signal }
+  );
 
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && toggleButton.getAttribute('aria-expanded') === 'true') {
-      setOpen(false);
-      toggleButton.focus();
-    }
-  });
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape' && toggleButton.getAttribute('aria-expanded') === 'true') {
+        setOpen(false);
+        toggleButton.focus();
+      }
+    },
+    { signal }
+  );
 
   window.addEventListener(
     'resize',
@@ -40,7 +64,18 @@ export function initHeaderNav(): void {
         setOpen(false);
       }
     },
-    { passive: true }
+    { passive: true, signal }
+  );
+
+  document.addEventListener(
+    'astro:before-swap',
+    () => {
+      if (headerNavController === controller) {
+        headerNavController.abort();
+        headerNavController = null;
+      }
+    },
+    { once: true, signal }
   );
 }
 

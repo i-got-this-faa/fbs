@@ -4,6 +4,7 @@ import {
 	type BucketGrant,
 	type CreateBucketGrantRequest
 } from '$lib/types/api';
+import { safeRandomId } from '$lib/utils/crypto';
 
 /** Validate before constructing a batch so an invalid request leaves existing grants intact. */
 export function createMockGrantBatch(
@@ -50,7 +51,7 @@ export function createMockGrantBatch(
 					grant.action === action &&
 					grant.keyPrefix === req.keyPrefix
 			) ?? {
-				id: `gnt_${crypto.randomUUID()}`,
+				id: `gnt_${safeRandomId()}`,
 				bucket,
 				granteeUserId: grantee.id,
 				action,

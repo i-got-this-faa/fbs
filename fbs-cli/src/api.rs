@@ -124,6 +124,9 @@ impl FbsClient {
     ) -> Result<ShareLinkResult> {
         validate_bucket(bucket)?;
         validate_key(key)?;
+        if let Some(alias) = alias {
+            validate_alias(alias)?;
+        }
         let expires = resolve_lifetime(lifetime)?;
 
         self.ensure_bucket(bucket)?;
@@ -170,6 +173,9 @@ impl FbsClient {
     ) -> Result<ShareLinkResult> {
         validate_bucket(bucket)?;
         validate_key(key)?;
+        if let Some(alias) = alias {
+            validate_alias(alias)?;
+        }
         let expires = resolve_lifetime(lifetime)?;
         self.request_share_link(bucket, key, expires, alias)
     }
@@ -368,6 +374,21 @@ fn validate_prefix(prefix: &str) -> Result<()> {
     Ok(())
 }
 
+fn validate_alias(alias: &str) -> Result<()> {
+    let bytes = alias.as_bytes();
+    if !(3..=64).contains(&bytes.len())
+        || !bytes[0].is_ascii_alphanumeric()
+        || !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        bail!(
+            "invalid alias {alias:?}: must be 3-64 letters, digits, '-' or '_', starting with a letter or digit"
+        );
+    }
+    Ok(())
+}
+
 fn resolve_lifetime(lifetime: LinkLifetime) -> Result<Option<u64>> {
     match lifetime {
         LinkLifetime::Permanent => Ok(None),
@@ -463,6 +484,13 @@ mod tests {
         assert!(validate_bucket("public").is_err());
         assert!(validate_bucket("UPPERCASE").is_err());
         assert!(validate_bucket("192.168.1.1").is_err());
+        assert!(validate_alias("clip-2026_1").is_ok());
+        for bad in ["ab", "-leading", "_leading", "has space", "bad/slash"] {
+            assert!(
+                validate_alias(bad).is_err(),
+                "expected invalid alias: {bad:?}"
+            );
+        }
     }
 
     #[test]

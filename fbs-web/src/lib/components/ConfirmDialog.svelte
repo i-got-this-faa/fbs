@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { trapFocus } from '$lib/utils/focus-trap';
+
 	interface Props {
 		open: boolean;
 		title: string;
@@ -50,7 +52,9 @@
 
 		<!-- Dialog -->
 		<div
-			class="relative z-10 w-full max-w-md rounded-xl border border-surface-700 bg-surface-900 p-6 shadow-2xl shadow-black/40"
+			use:trapFocus
+			tabindex="-1"
+			class="relative z-10 w-full max-w-md rounded-xl border border-surface-700 bg-surface-900 p-6 shadow-2xl shadow-black/40 outline-none"
 		>
 			<h2 id="confirm-dialog-title" class="text-base font-semibold text-surface-100">
 				{title}

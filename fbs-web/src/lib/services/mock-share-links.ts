@@ -1,4 +1,5 @@
 import type { CreateShareLinkRequest, ShareLink } from '$lib/types/api';
+import { safeRandomId } from '$lib/utils/crypto';
 import { validateShareLinkRequest } from '$lib/utils/share-links';
 
 /** In-memory management behavior; mock URLs do not serve actual media. */
@@ -7,7 +8,7 @@ export class MockShareLinks {
 
 	create(req: CreateShareLinkRequest): ShareLink {
 		validateShareLinkRequest(req);
-		const code = req.alias || crypto.randomUUID().replaceAll('-', '').slice(0, 10);
+		const code = req.alias || safeRandomId().replaceAll('-', '').slice(0, 10);
 		if (this.links.some((link) => link.code === code)) throw new Error('Alias is already in use');
 		const link: ShareLink = {
 			code,

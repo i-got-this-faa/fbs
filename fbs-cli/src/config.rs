@@ -3,11 +3,14 @@ use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
 const CONFIG_FILE_NAME: &str = "config.json";
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Config {
@@ -85,28 +88,56 @@ fn save_to(path: &Path, config: &Config) -> Result<()> {
         .with_context(|| format!("failed to secure {}", parent.display()))?;
 
     let serialized = serde_json::to_vec_pretty(config).context("failed to encode credentials")?;
-    let temporary_path = path.with_extension("json.tmp");
+    let (temporary_path, mut file) = create_unique_temp_file(parent)?;
 
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    options.mode(0o600);
+    let write_result = (|| -> Result<()> {
+        std::io::Write::write_all(&mut file, &serialized)
+            .with_context(|| format!("failed to write {}", temporary_path.display()))?;
+        file.sync_all()
+            .with_context(|| format!("failed to sync {}", temporary_path.display()))?;
+        drop(file);
+        fs::rename(&temporary_path, path)
+            .with_context(|| format!("failed to replace {}", path.display()))?;
+        Ok(())
+    })();
 
-    let mut file = options
-        .open(&temporary_path)
-        .with_context(|| format!("failed to write {}", temporary_path.display()))?;
-    std::io::Write::write_all(&mut file, &serialized)
-        .with_context(|| format!("failed to write {}", temporary_path.display()))?;
-    file.sync_all()
-        .with_context(|| format!("failed to sync {}", temporary_path.display()))?;
-    fs::rename(&temporary_path, path)
-        .with_context(|| format!("failed to replace {}", path.display()))?;
+    if let Err(error) = write_result {
+        let _ = fs::remove_file(&temporary_path);
+        return Err(error);
+    }
 
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))
         .with_context(|| format!("failed to secure {}", path.display()))?;
 
     Ok(())
+}
+
+fn create_unique_temp_file(parent: &Path) -> Result<(PathBuf, fs::File)> {
+    let pid = std::process::id();
+    for _ in 0..32 {
+        let seq = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let candidate = parent.join(format!(".{CONFIG_FILE_NAME}.{pid}.{nanos}.{seq}.tmp"));
+
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+
+        match options.open(&candidate) {
+            Ok(file) => return Ok((candidate, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("failed to create {}", candidate.display()));
+            }
+        }
+    }
+    bail!("failed to allocate unique temporary credentials file")
 }
 
 #[cfg(test)]

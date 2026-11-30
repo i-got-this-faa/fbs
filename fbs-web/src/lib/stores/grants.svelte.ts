@@ -17,26 +17,28 @@ class GrantsStore {
 	private connection = getConnectionContext();
 	private buckets = getBucketsContext();
 	private loadGeneration = 0;
+	private currentBucket = '';
 
 	async load(bucket: string): Promise<void> {
 		const client = this.connection.client;
 		if (!client) return;
 
 		const generation = ++this.loadGeneration;
+		this.currentBucket = bucket;
 		this.isLoading = true;
 		this.error = null;
 
 		try {
 			const items = await client.listBucketGrants(bucket);
-			if (generation === this.loadGeneration) {
+			if (generation === this.loadGeneration && this.connection.client === client) {
 				this.items = items;
 			}
 		} catch (err) {
-			if (generation === this.loadGeneration) {
+			if (generation === this.loadGeneration && this.connection.client === client) {
 				this.error = err instanceof Error ? err.message : 'Failed to load grants';
 			}
 		} finally {
-			if (generation === this.loadGeneration) {
+			if (generation === this.loadGeneration && this.connection.client === client) {
 				this.isLoading = false;
 			}
 		}
@@ -50,11 +52,18 @@ class GrantsStore {
 		this.error = null;
 
 		try {
-			this.myGrants = await client.listMyGrants();
+			const grants = await client.listMyGrants();
+			if (this.connection.client === client) {
+				this.myGrants = grants;
+			}
 		} catch (err) {
-			this.error = err instanceof Error ? err.message : 'Failed to load my grants';
+			if (this.connection.client === client) {
+				this.error = err instanceof Error ? err.message : 'Failed to load my grants';
+			}
 		} finally {
-			this.isLoading = false;
+			if (this.connection.client === client) {
+				this.isLoading = false;
+			}
 		}
 	}
 
@@ -65,10 +74,14 @@ class GrantsStore {
 		this.error = null;
 		try {
 			const created = await client.createBucketGrants(bucket, req);
-			this.items = mergeGrants(this.items, created);
+			if (this.currentBucket === bucket && this.connection.client === client) {
+				this.items = mergeGrants(this.items, created);
+			}
 			return true;
 		} catch (err) {
-			this.error = err instanceof Error ? err.message : 'Failed to create grants';
+			if (this.currentBucket === bucket && this.connection.client === client) {
+				this.error = err instanceof Error ? err.message : 'Failed to create grants';
+			}
 			return false;
 		}
 	}
@@ -80,10 +93,14 @@ class GrantsStore {
 		this.error = null;
 		try {
 			const updated = await client.updateBucketGrant(bucket, id, req);
-			this.items = this.items.map((item) => (item.id === id ? updated : item));
+			if (this.currentBucket === bucket && this.connection.client === client) {
+				this.items = this.items.map((item) => (item.id === id ? updated : item));
+			}
 			return true;
 		} catch (err) {
-			this.error = err instanceof Error ? err.message : 'Failed to update grant';
+			if (this.currentBucket === bucket && this.connection.client === client) {
+				this.error = err instanceof Error ? err.message : 'Failed to update grant';
+			}
 			return false;
 		}
 	}
@@ -95,10 +112,14 @@ class GrantsStore {
 		this.error = null;
 		try {
 			await client.deleteBucketGrant(bucket, id);
-			this.items = this.items.filter((item) => item.id !== id);
+			if (this.currentBucket === bucket && this.connection.client === client) {
+				this.items = this.items.filter((item) => item.id !== id);
+			}
 			return true;
 		} catch (err) {
-			this.error = err instanceof Error ? err.message : 'Failed to delete grant';
+			if (this.currentBucket === bucket && this.connection.client === client) {
+				this.error = err instanceof Error ? err.message : 'Failed to delete grant';
+			}
 			return false;
 		}
 	}
@@ -110,13 +131,17 @@ class GrantsStore {
 		this.error = null;
 		try {
 			const updatedBucket = await client.transferBucketOwnership(bucket, newOwnerUserId);
-			if (this.buckets.selected?.name === bucket) {
-				this.buckets.selected = updatedBucket;
+			if (this.connection.client === client) {
+				if (this.buckets.selected?.name === bucket) {
+					this.buckets.selected = updatedBucket;
+				}
+				this.buckets.items = this.buckets.items.map((b) => (b.name === bucket ? updatedBucket : b));
 			}
-			this.buckets.items = this.buckets.items.map((b) => (b.name === bucket ? updatedBucket : b));
 			return true;
 		} catch (err) {
-			this.error = err instanceof Error ? err.message : 'Failed to transfer bucket ownership';
+			if (this.connection.client === client) {
+				this.error = err instanceof Error ? err.message : 'Failed to transfer bucket ownership';
+			}
 			return false;
 		}
 	}

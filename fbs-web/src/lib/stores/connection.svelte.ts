@@ -19,6 +19,7 @@ class ConnectionStore {
 	useMock = $state(false);
 
 	private _client = $state<FbsClient | null>(null);
+	private attemptId = 0;
 
 	get client(): FbsClient | null {
 		return this._client;
@@ -33,6 +34,7 @@ class ConnectionStore {
 
 	/** Attempt connection to the backend, persist on success */
 	async connect(apiUrl: string, token: string): Promise<void> {
+		const attempt = ++this.attemptId;
 		this.isConnecting = true;
 		this.error = null;
 
@@ -40,6 +42,7 @@ class ConnectionStore {
 			const trimmedUrl = apiUrl.replace(/\/+$/, '');
 			const client = new FbsApiClient(trimmedUrl, token);
 			const healthy = await client.healthCheck();
+			if (attempt !== this.attemptId) return;
 
 			if (!healthy) {
 				throw new Error('Backend health check failed — server may be down or URL is incorrect.');
@@ -48,8 +51,10 @@ class ConnectionStore {
 			try {
 				await client.getConfig();
 			} catch {
+				if (attempt !== this.attemptId) return;
 				throw new Error('Credentials are invalid.');
 			}
+			if (attempt !== this.attemptId) return;
 
 			this.apiUrl = trimmedUrl;
 			this.token = token;
@@ -58,6 +63,7 @@ class ConnectionStore {
 			this.useMock = false;
 			this.save();
 		} catch (err) {
+			if (attempt !== this.attemptId) return;
 			this.error = err instanceof Error ? err.message : 'Connection failed';
 			this.isConnected = false;
 			this._client = null;
@@ -69,12 +75,16 @@ class ConnectionStore {
 				localStorage.removeItem(STORAGE_KEY);
 			}
 		} finally {
-			this.isConnecting = false;
+			if (attempt === this.attemptId) {
+				this.isConnecting = false;
+			}
 		}
 	}
 
 	/** Use mock client for development */
 	connectMock(): void {
+		this.attemptId += 1;
+		this.isConnecting = false;
 		this._client = new MockFbsClient();
 		this.isConnected = true;
 		this.useMock = true;
@@ -85,6 +95,8 @@ class ConnectionStore {
 
 	/** Disconnect and clear saved credentials */
 	disconnect(): void {
+		this.attemptId += 1;
+		this.isConnecting = false;
 		this._client = null;
 		this.isConnected = false;
 		this.apiUrl = '';

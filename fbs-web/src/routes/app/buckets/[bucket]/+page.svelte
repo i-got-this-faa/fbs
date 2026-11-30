@@ -65,9 +65,18 @@
 	// Only react to bucket name — untrack load so store mutations don't reset the folder path
 	$effect(() => {
 		const b = bucketName;
-		if (!b) return;
 		untrack(() => {
-			void buckets.loadOne(b);
+			copyTarget = null;
+			copyError = null;
+			metadataTarget = null;
+			metadataResult = null;
+			isLoadingMetadata = false;
+			shareTarget = null;
+			deleteBucketOpen = false;
+			deleteSelectedOpen = false;
+			if (b) {
+				void buckets.loadOne(b);
+			}
 		});
 	});
 
@@ -129,7 +138,8 @@
 			destinationKey,
 			destinationBucket,
 			copyMetadataDirective,
-			copyMetadataDirective === 'REPLACE' ? copyContentType.trim() || undefined : undefined
+			copyMetadataDirective === 'REPLACE' ? copyContentType.trim() || undefined : undefined,
+			copyTarget.bucketName
 		);
 		if (success) {
 			closeCopyModal();
