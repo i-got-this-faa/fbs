@@ -4,14 +4,22 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch: 
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Explicit tag to publish (defaults to dispatch-<run_id>; never overwrites latest unless publish_latest is checked)"
+        required: false
+        type: string
+        default: ""
+      publish_latest:
+        description: "Also move the :latest tag on this manual dispatch"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   packages: write
-
-env:
-  IMAGE_NAME: ghcr.io/${{ github.repository }}
 
 jobs:
   publish:
@@ -26,7 +34,6 @@ jobs:
         with:
           platforms: arm64
 
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -37,24 +44,41 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Resolve dispatch tag
+        id: dispatch
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          tag="${INPUT_TAG:-dispatch-${RUN_ID}}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.IMAGE_NAME }}
+          # Publish both names in one multi-arch build so ghcr.io/i-got-this-faa/fbs-core
+          # continues working after the repository is renamed to i-got-this-faa/fbs.
+          images: |
+            ghcr.io/i-got-this-faa/fbs-core
+            ghcr.io/i-got-this-faa/fbs
+          flavor: latest=false
           tags: |
             type=ref,event=tag
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ github.event_name == 'push' && !contains(github.ref_name, '-') }}
+            type=raw,value=${{ steps.dispatch.outputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && inputs.publish_latest == true }}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64 # <--- This forces multi-arch compilation
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-
           cache-from: type=gha
           cache-to: type=gha,mode=max
