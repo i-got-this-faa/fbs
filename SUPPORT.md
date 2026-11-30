@@ -1,52 +1,59 @@
 # Support
 
-Thank you for using **fbs-core** — a self-hosted, S3-compatible object storage server. This document explains where to find help, how to report bugs, and what to include when you do.
+Thanks for using FBS — the self-hosted S3-compatible storage server (`fbs-core`), SvelteKit dashboard (`fbs-web`), and Rust CLI (`fbs-cli`).
 
 ## Documentation
 
-Before opening an issue, please check the existing documentation in [`docs/`](./docs/README.md):
+Start with the [FBS documentation](https://fbs.faaa.me/docs/) (source files live under `docs/` in this repository). The `operations` guide is a good first stop for troubleshooting.
 
-| Document | What it covers |
-|---|---|
-| [Quickstart](./docs/quickstart.md) | Docker setup, first admin bootstrap, first S3 operations |
-| [Configuration](./docs/configuration.md) | CLI flags, environment variables, defaults, and validation |
-| [Setup & Authentication](./docs/setup-and-authentication.md) | Bootstrap endpoint, Bearer tokens, SigV4 credentials, roles, dev mode |
-| [S3 API](./docs/s3-api.md) | Supported S3-compatible endpoints and known unsupported operations |
-| [Management API](./docs/management-api.md) | Admin JSON endpoints for metrics, buckets, objects, keys, and public URLs |
-| [Storage & Metadata](./docs/storage-and-metadata.md) | SQLite schema, disk layout, reconciliation, cache, and multipart internals |
-| [Operations](./docs/operations.md) | Startup, backup, cleanup, CORS, public reads, deployment, and troubleshooting |
-| [Development](./docs/development.md) | Repository layout, test strategy, and implementation conventions |
+| Guide | Covers |
+| ----- | ------ |
+| `quickstart` | Running FBS locally or with Docker |
+| `configuration` | Server, storage, and runtime configuration |
+| `setup-and-authentication` | Loopback bootstrap (`POST /api/setup/bootstrap`) and auth setup |
+| `s3-api` | S3-compatible API endpoints and behavior |
+| `management-api` | JSON Management API endpoints |
+| `architecture` | Runtime components, request routing, and data consistency in `fbs-core` |
+| `storage-and-metadata` | On-disk data (`./data`) and SQLite metadata (`./fbs.db`) |
+| `operations` | Deployment practices, maintenance, and troubleshooting |
+| `development` | Local development and checks across the monorepo |
 
-The [Operations troubleshooting section](./docs/operations.md) is a good first stop for common runtime problems.
+## Getting help
 
-## Getting Help
+1. Check the relevant documentation page above (especially `operations`).
+2. Search existing [GitHub Issues](https://github.com/i-got-this-faa/fbs/issues) to see if your question has already been answered.
+3. If you still need help, open a blank issue on [GitHub Issues](https://github.com/i-got-this-faa/fbs/issues/new/choose) and use the `question` label.
 
-If the documentation doesn't answer your question, [open an issue](https://github.com/i-got-this-faa/fbs/issues/new) and use the **question** label. Please search [existing issues](https://github.com/i-got-this-faa/fbs/issues) first — your question may already have an answer.
+Redact secrets, tokens, keys, hostnames, and private paths before posting logs or config.
 
-## Reporting a Bug
+## Bug reports
 
-Open an issue and include as much of the following as is relevant:
+Use the [Bug report](https://github.com/i-got-this-faa/fbs/issues/new?template=bug_report.yml) template (`bug` label) for reproducible defects in `fbs-core`, `fbs-web`, `fbs-cli`, or the Docker images.
 
-- **fbs-core version** — the release tag (e.g. `v0.1.0`) or commit hash
-- **How you are running it** — Docker, `go run`, compiled binary, etc.
-- **Operating system and architecture**
-- **What you did** — the request, CLI command, or sequence of steps
-- **What you expected to happen**
-- **What actually happened** — error messages, HTTP response bodies, or unexpected behavior
-- **Relevant server logs** — run with verbose logging enabled if possible
+Include:
 
-If you can reproduce the problem with a minimal example (e.g. a `curl` command or a short script), please include it.
+- Your FBS version, commit SHA, or image tag (for example `ghcr.io/i-got-this-faa/fbs:v0.3.1` or `ghcr.io/i-got-this-faa/fbs-core:v0.3.1`)
+- How you are running FBS (Docker, `go run ./cmd/server`, Nix, or the `fbs` CLI)
+- Your OS and architecture
+- Reproduction steps, expected behavior, and actual behavior
+- Sanitized logs and relevant configuration
 
-> **Note:** The `public` bucket name is reserved for signed read URLs and cannot be used as an ordinary bucket name. If you are seeing unexpected `403` or routing errors, check this first.
+Note: the bucket name `public` is reserved by FBS.
 
-## Reporting a Security Vulnerability
+## Feature requests
 
-Please **do not** open a public GitHub issue for security vulnerabilities. Instead, report them privately via [GitHub's private vulnerability reporting](https://github.com/i-got-this-faa/fbs/security/advisories/new) so they can be triaged and patched before disclosure.
+Use the [Feature request](https://github.com/i-got-this-faa/fbs/issues/new?template=feature_request.yml) template (`enhancement` label). Keep in mind that FBS is designed for single-node self-hosted deployments.
 
-## Feature Requests
+## Third-party S3 clients
 
-Feature requests are welcome. Open an issue with the **enhancement** label and describe the use case. Because fbs-core is designed for single-node self-hosted deployments, proposals that fit that scope are most likely to be considered.
+FBS supports standard S3 clients alongside the built-in dashboard (`fbs-web`) and CLI (`fbs-cli`). When reporting compatibility issues with a third-party S3 client or SDK, include the client name, version, and the exact failing S3 operation so the behavior can be reproduced against `fbs-core`.
 
-## Out of Scope
+## Security issues
 
-fbs-core is a backend storage engine; it does not provide a web dashboard or terminal dashboard directly — those are separate components that consume the Management API. Issues related to third-party S3 client compatibility should include the client name, version, and the specific operation that fails.
+Do not open public issues for security vulnerabilities. Report them through [GitHub private vulnerability reporting](https://github.com/i-got-this-faa/fbs/security/advisories/new). See [SECURITY.md](SECURITY.md) for details.
+
+## Related documents
+
+- [CONTRIBUTING.md](CONTRIBUTING.md)
+- [SECURITY.md](SECURITY.md)
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)

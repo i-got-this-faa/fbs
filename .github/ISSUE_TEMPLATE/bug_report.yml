@@ -1,0 +1,124 @@
+name: Bug report
+description: Report a reproducible bug in FBS (fbs-core, fbs-web, fbs-cli, or Docker images)
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [documentation](https://fbs.faaa.me/docs/) and search existing issues before opening a bug report.
+        - Do **not** report security vulnerabilities here — use [private vulnerability reporting](https://github.com/i-got-this-faa/fbs/security/advisories/new).
+        - For setup help or usage questions, open a blank issue with the `question` label instead.
+        - Note: the bucket name `public` is reserved by FBS.
+
+  - type: input
+    id: version
+    attributes:
+      label: FBS version or image tag
+      description: Release tag, container image tag/digest, or commit SHA.
+      placeholder: "e.g., ghcr.io/i-got-this-faa/fbs:v0.3.1, v0.3.1, or commit SHA"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected component
+      options:
+        - fbs-core (storage server / API)
+        - fbs-web (dashboard)
+        - fbs-cli (Rust CLI)
+        - Docker image
+        - fbs-landing / docs
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment or runtime method
+      options:
+        - Docker (ghcr.io/i-got-this-faa/fbs)
+        - Docker (ghcr.io/i-got-this-faa/fbs-core)
+        - Docker Compose
+        - go run ./cmd/server
+        - Nix (nix build / nix develop)
+        - fbs CLI (cargo install --path .)
+        - Built from source
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: host_env
+    attributes:
+      label: Host environment
+      description: OS, architecture, and relevant runtime version (Docker, Go, Bun, or Rust).
+      placeholder: "e.g., Debian 12 x86_64, Docker 27.x"
+    validations:
+      required: true
+
+  - type: input
+    id: client_env
+    attributes:
+      label: Browser, CLI, or S3 client (optional)
+      description: Browser/OS for dashboard issues, `fbs` CLI version, or third-party S3 client name, version, and failing operation.
+      placeholder: "e.g., Firefox 135 on Linux, or aws-cli 2.x (PutObject)"
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: Clear summary of the defect.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Minimal steps to reproduce the issue.
+      placeholder: |
+        1. Start FBS with ...
+        2. Run ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs (optional)
+      description: Redact secrets, tokens, keys, hostnames, and private paths before pasting.
+      render: shell
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Sanitized configuration (optional)
+      description: Relevant environment variables, compose snippet, or CLI flags with secrets removed.
+      render: yaml
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmation
+      options:
+        - label: I searched existing issues and checked the documentation.
+          required: true
+        - label: This is a reproducible bug, not a support question or a security vulnerability.
+          required: true
+        - label: I included the FBS version, image tag, or commit SHA.
+          required: true
+        - label: I redacted secrets, tokens, credentials, hostnames, and private paths from logs and config.
+          required: true

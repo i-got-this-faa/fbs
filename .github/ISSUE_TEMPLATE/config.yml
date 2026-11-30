@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://fbs.faaa.me/docs/
+    about: Read the quickstart, configuration, S3/Management API, and architecture docs first.
+  - name: Operations & Troubleshooting
+    url: https://fbs.faaa.me/docs/operations/
+    about: Check operational guidance and troubleshooting steps before opening an issue.
+  - name: Security Vulnerability Report
+    url: https://github.com/i-got-this-faa/fbs/security/advisories/new
+    about: Report suspected security vulnerabilities privately instead of opening a public issue.

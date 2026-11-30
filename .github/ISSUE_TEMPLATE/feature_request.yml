@@ -1,0 +1,98 @@
+name: Feature request
+description: Propose a new feature or improvement for FBS
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        FBS is focused on single-node self-hosted deployments. Please search existing issues before opening a new feature request.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe what you are trying to accomplish and what is missing or painful today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, API, CLI command, or dashboard workflow you would like.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: area
+    attributes:
+      label: Area affected
+      description: Select all areas this feature would touch.
+      options:
+        - label: fbs-core / S3 or Management API
+        - label: fbs-web dashboard
+        - label: fbs-cli
+        - label: Docker / deployment
+        - label: Configuration
+        - label: Documentation
+        - label: Other
+
+  - type: input
+    id: version
+    attributes:
+      label: Current FBS version or image tag (optional)
+      placeholder: "e.g., ghcr.io/i-got-this-faa/fbs:v0.3.1 or v0.3.1"
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment method (optional)
+      options:
+        - Docker (ghcr.io/i-got-this-faa/fbs)
+        - Docker (ghcr.io/i-got-this-faa/fbs-core)
+        - Docker Compose
+        - go run ./cmd/server
+        - Nix
+        - fbs CLI
+        - Built from source
+        - Not running FBS yet
+        - Other
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (optional)
+      description: OS, architecture, or S3 clients you use with FBS.
+      placeholder: "e.g., Ubuntu 24.04 arm64, rclone"
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered (optional)
+      description: Workarounds or other approaches you have tried or considered.
+
+  - type: textarea
+    id: examples
+    attributes:
+      label: Examples or references (optional)
+      description: Sample requests, CLI invocations, or links to relevant specs.
+
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety, upgrade, or storage considerations (optional)
+      description: Any impact on existing `./data` files, `./fbs.db` metadata, permissions, or backwards compatibility.
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmation
+      options:
+        - label: I searched existing issues to avoid duplicates.
+          required: true
+        - label: I understand FBS targets single-node self-hosted deployments.
+          required: true
+        - label: I removed any secrets, credentials, or private hostnames from this request.
+          required: true
