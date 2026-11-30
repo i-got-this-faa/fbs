@@ -51,7 +51,7 @@ jobs:
           echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
 
   build:
-    name: Build ${{ matrix.asset }}
+    name: Build ${{ matrix.name }}
     needs: resolve
     runs-on: ${{ matrix.os }}
     strategy:
@@ -59,29 +59,27 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            asset: fbs-linux-amd64
-            binary: fbs
+            name: fbs-linux-amd64
+            rust_targets: x86_64-unknown-linux-gnu
+            builds: |
+              x86_64-unknown-linux-gnu fbs-linux-amd64 fbs
           - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            asset: fbs-linux-arm64
-            binary: fbs
+            name: fbs-linux-arm64
+            rust_targets: aarch64-unknown-linux-gnu
+            builds: |
+              aarch64-unknown-linux-gnu fbs-linux-arm64 fbs
           - os: macos-latest
-            target: x86_64-apple-darwin
-            asset: fbs-darwin-amd64
-            binary: fbs
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            asset: fbs-darwin-arm64
-            binary: fbs
+            name: macOS
+            rust_targets: x86_64-apple-darwin,aarch64-apple-darwin
+            builds: |
+              x86_64-apple-darwin fbs-darwin-amd64 fbs
+              aarch64-apple-darwin fbs-darwin-arm64 fbs
           - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            asset: fbs-windows-amd64.exe
-            binary: fbs.exe
-          - os: windows-latest
-            target: aarch64-pc-windows-msvc
-            asset: fbs-windows-arm64.exe
-            binary: fbs.exe
+            name: Windows
+            rust_targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+            builds: |
+              x86_64-pc-windows-msvc fbs-windows-amd64.exe fbs.exe
+              aarch64-pc-windows-msvc fbs-windows-arm64.exe fbs.exe
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -97,25 +95,38 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust_targets }}
 
-      - name: Build release binary
+      - name: Build release binaries
         working-directory: fbs-cli
-        run: cargo build --release --locked --target ${{ matrix.target }}
-
-      - name: Stage asset
         shell: bash
+        env:
+          BUILDS: ${{ matrix.builds }}
         run: |
           set -euo pipefail
-          src="fbs-cli/target/${{ matrix.target }}/release/${{ matrix.binary }}"
-          mkdir -p dist
-          cp "${src}" "dist/${{ matrix.asset }}"
+          while read -r target asset binary; do
+            [[ -z "${target}" ]] && continue
+            cargo build --release --locked --target "${target}"
+          done <<< "${BUILDS}"
 
-      - name: Upload build artifact
+      - name: Stage assets
+        shell: bash
+        env:
+          BUILDS: ${{ matrix.builds }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          while read -r target asset binary; do
+            [[ -z "${target}" ]] && continue
+            src="fbs-cli/target/${target}/release/${binary}"
+            cp "${src}" "dist/${asset}"
+          done <<< "${BUILDS}"
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
+          name: ${{ matrix.name }}
+          path: dist/*
           if-no-files-found: error
           retention-days: 1
 
