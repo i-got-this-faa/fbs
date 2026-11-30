@@ -14,7 +14,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Authenticate this machine with FBS Bearer and SigV4 credentials.
+    /// Authenticate this machine with an FBS admin Bearer token.
     Login {
         /// FBS server URL. Prompted when omitted.
         #[arg(long)]
@@ -23,17 +23,9 @@ enum Command {
         /// FBS Bearer token. Prompted without echo when omitted.
         #[arg(long)]
         token: Option<String>,
-
-        /// SigV4 access key. Prompted without echo when omitted.
-        #[arg(long)]
-        sigv4_access_key: Option<String>,
-
-        /// SigV4 secret key. Prompted without echo when omitted.
-        #[arg(long)]
-        sigv4_secret_key: Option<String>,
     },
 
-    /// Upload a file and print its signed public URL.
+    /// Upload a file and print its share link.
     Upload {
         /// File to upload.
         file: PathBuf,
@@ -46,13 +38,17 @@ enum Command {
         #[arg(long)]
         key: Option<String>,
 
-        /// Signed-link lifetime in seconds.
+        /// Share link lifetime in seconds.
         #[arg(long, default_value_t = 3600)]
         expires: u64,
 
-        /// Create a link that never expires instead of an expiring one.
+        /// Create a share link that never expires.
         #[arg(long, conflicts_with = "expires")]
         permanent: bool,
+
+        /// Optional custom alias for the share link (/s/<alias>).
+        #[arg(long)]
+        alias: Option<String>,
 
         /// Override the detected content type.
         #[arg(long)]
@@ -78,7 +74,7 @@ enum Command {
         json: bool,
     },
 
-    /// Generate a fresh signed link for an existing object.
+    /// Create a share link for an existing object.
     Link {
         /// Object key.
         key: String,
@@ -87,13 +83,17 @@ enum Command {
         #[arg(long, default_value = "uploads")]
         bucket: String,
 
-        /// Create a link that never expires instead of an expiring one.
+        /// Share link lifetime in seconds.
+        #[arg(long, default_value_t = 3600)]
+        expires: u64,
+
+        /// Create a share link that never expires.
         #[arg(long, conflicts_with = "expires")]
         permanent: bool,
 
-        /// Signed-link lifetime in seconds.
-        #[arg(long, default_value_t = 3600)]
-        expires: u64,
+        /// Optional custom alias for the share link (/s/<alias>).
+        #[arg(long)]
+        alias: Option<String>,
 
         /// Emit structured JSON instead of only the URL.
         #[arg(long)]
@@ -109,18 +109,14 @@ enum Command {
 
 fn main() {
     let result = match Cli::parse().command {
-        Command::Login {
-            server,
-            token,
-            sigv4_access_key,
-            sigv4_secret_key,
-        } => fbs_cli::commands::login(server, token, sigv4_access_key, sigv4_secret_key),
+        Command::Login { server, token } => fbs_cli::commands::login(server, token),
         Command::Upload {
             file,
             bucket,
             key,
             expires,
             permanent,
+            alias,
             content_type,
             json,
         } => fbs_cli::commands::upload(fbs_cli::commands::UploadArgs {
@@ -129,6 +125,7 @@ fn main() {
             key,
             expires,
             permanent,
+            alias,
             content_type,
             json,
         }),
@@ -140,10 +137,11 @@ fn main() {
         Command::Link {
             key,
             bucket,
-            permanent,
             expires,
+            permanent,
+            alias,
             json,
-        } => fbs_cli::commands::link(bucket, key, expires, permanent, json),
+        } => fbs_cli::commands::link(bucket, key, expires, permanent, alias, json),
         Command::Status => fbs_cli::commands::status(),
         Command::Logout => fbs_cli::commands::logout(),
     };

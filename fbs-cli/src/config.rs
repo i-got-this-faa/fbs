@@ -13,10 +13,6 @@ const CONFIG_FILE_NAME: &str = "config.json";
 pub struct Config {
     pub server: String,
     pub token: String,
-    #[serde(default)]
-    pub sigv4_access_key: String,
-    #[serde(default)]
-    pub sigv4_secret_key: String,
 }
 
 pub fn load() -> Result<Config> {
@@ -25,33 +21,12 @@ pub fn load() -> Result<Config> {
 
 pub fn load_with_env() -> Result<Config> {
     let saved = load().ok();
-    let server = env::var("FBS_URL")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| saved.as_ref().map(|config| config.server.clone()));
-    let token = env::var("FBS_TOKEN")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| saved.as_ref().map(|config| config.token.clone()));
-    let sigv4_access_key = env::var("FBS_SIGV4_ACCESS_KEY")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| saved.as_ref().map(|config| config.sigv4_access_key.clone()));
-    let sigv4_secret_key = env::var("FBS_SIGV4_SECRET_KEY")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| saved.as_ref().map(|config| config.sigv4_secret_key.clone()));
+    let server = env_non_empty("FBS_URL").or_else(|| saved.as_ref().map(|c| c.server.clone()));
+    let token = env_non_empty("FBS_TOKEN").or_else(|| saved.as_ref().map(|c| c.token.clone()));
 
-    match (server, token, sigv4_access_key, sigv4_secret_key) {
-        (Some(server), Some(token), Some(sigv4_access_key), Some(sigv4_secret_key)) => Ok(Config {
-            server,
-            token,
-            sigv4_access_key,
-            sigv4_secret_key,
-        }),
-        _ => bail!(
-            "not authenticated; run `fbs login` or set FBS_URL, FBS_TOKEN, FBS_SIGV4_ACCESS_KEY, and FBS_SIGV4_SECRET_KEY"
-        ),
+    match (server, token) {
+        (Some(server), Some(token)) => Ok(Config { server, token }),
+        _ => bail!("not authenticated; run `fbs login` or set FBS_URL and FBS_TOKEN"),
     }
 }
 
@@ -82,17 +57,17 @@ pub fn config_path() -> Result<PathBuf> {
         .join(CONFIG_FILE_NAME))
 }
 
+fn env_non_empty(key: &str) -> Option<String> {
+    env::var(key).ok().filter(|value| !value.trim().is_empty())
+}
+
 fn load_from(path: &Path) -> Result<Config> {
     let contents = fs::read_to_string(path)
         .with_context(|| format!("failed to read credentials from {}", path.display()))?;
     let config: Config = serde_json::from_str(&contents)
         .with_context(|| format!("invalid credentials file at {}", path.display()))?;
 
-    if config.server.trim().is_empty()
-        || config.token.trim().is_empty()
-        || config.sigv4_access_key.trim().is_empty()
-        || config.sigv4_secret_key.trim().is_empty()
-    {
+    if config.server.trim().is_empty() || config.token.trim().is_empty() {
         bail!("credentials file is incomplete; run `fbs login` again");
     }
 
@@ -153,8 +128,6 @@ mod tests {
         let expected = Config {
             server: "https://storage.example.com".into(),
             token: "fbsa_example.secret".into(),
-            sigv4_access_key: "fbsv4_example".into(),
-            sigv4_secret_key: "example-secret".into(),
         };
 
         save_to(&path, &expected).expect("save config");
@@ -162,8 +135,6 @@ mod tests {
 
         assert_eq!(actual.server, expected.server);
         assert_eq!(actual.token, expected.token);
-        assert_eq!(actual.sigv4_access_key, expected.sigv4_access_key);
-        assert_eq!(actual.sigv4_secret_key, expected.sigv4_secret_key);
 
         #[cfg(unix)]
         assert_eq!(
@@ -174,6 +145,23 @@ mod tests {
                 & 0o777,
             0o600
         );
+
+        fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup temp config");
+    }
+
+    #[test]
+    fn legacy_sigv4_fields_are_ignored_on_load() {
+        let path = temporary_path();
+        fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+        fs::write(
+            &path,
+            r#"{"server":"https://storage.example.com","token":"fbsa_tok","sigv4_access_key":"old","sigv4_secret_key":"old"}"#,
+        )
+        .expect("write config");
+
+        let config = load_from(&path).expect("legacy config should still load");
+        assert_eq!(config.server, "https://storage.example.com");
+        assert_eq!(config.token, "fbsa_tok");
 
         fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup temp config");
     }

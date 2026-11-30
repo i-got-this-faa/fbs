@@ -1,32 +1,28 @@
 use crate::config::Config;
 use anyhow::{Context, Result, anyhow, bail};
-use quick_xml::de::from_str as from_xml_str;
-use reqwest::StatusCode;
-use reqwest::blocking::{Client, Response};
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
-use s3::Bucket;
-use s3::creds::Credentials;
-use s3::region::Region;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::path::Path;
 use std::time::Duration;
+use ureq::Agent;
+use ureq::http::Response;
 use url::Url;
+
+const MAX_SHARE_TTL_SECONDS: u64 = 100 * 365 * 24 * 60 * 60;
 
 pub struct FbsClient {
     base_url: Url,
-    token: String,
-    sigv4_access_key: String,
-    sigv4_secret_key: String,
-    http: Client,
+    auth_header: String,
+    agent: Agent,
 }
 
-#[derive(Debug, Serialize)]
-pub struct UploadResult {
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ShareLinkResult {
+    pub code: String,
     pub url: String,
     pub bucket: String,
     pub key: String,
-    pub expires_at: String,
+    pub expires_at: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -36,67 +32,48 @@ pub struct ObjectInfo {
     pub size_bytes: u64,
     pub content_type: String,
 }
-/// How long a generated link should live.
+
 #[derive(Clone, Copy, Debug)]
 pub enum LinkLifetime {
-    /// Expire after this many seconds (SigV4 presigned URL).
     Seconds(u64),
-    /// Never expire. The server still caps the lifetime it is willing to sign.
     Permanent,
 }
 
-/// Requested lifetime for a permanent link: ~100 years, effectively forever.
-const PERMANENT_LINK_TTL_SECONDS: u64 = 100 * 365 * 24 * 60 * 60;
-
 #[derive(Serialize)]
-struct PublicUrlRequest {
-    expires_in_seconds: u64,
+struct CreateShareLinkRequest<'a> {
+    bucket: &'a str,
+    key: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    alias: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expires_in_seconds: Option<u64>,
 }
 
 #[derive(Deserialize)]
-struct PublicUrlResponse {
-    url: String,
-    expires_at: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename = "ListBucketResult")]
-struct ListBucketResponse {
-    #[serde(rename = "IsTruncated")]
+struct ListObjectsResponse {
     is_truncated: bool,
-    #[serde(rename = "NextContinuationToken", default)]
-    next_continuation_token: String,
-    #[serde(rename = "Contents", default)]
-    contents: Vec<ListBucketObject>,
+    #[serde(default)]
+    next_cursor: String,
+    #[serde(default)]
+    objects: Vec<ObjectSummary>,
 }
 
-#[derive(Debug, Deserialize)]
-struct ListBucketObject {
-    #[serde(rename = "Key")]
+#[derive(Deserialize)]
+struct ObjectSummary {
     key: String,
-    #[serde(rename = "LastModified")]
-    last_modified: String,
-    #[serde(rename = "Size")]
     size: u64,
+    content_type: String,
+    updated_at: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct ManagementErrorEnvelope {
-    error: ManagementError,
+#[derive(Deserialize)]
+struct ErrorEnvelope {
+    error: ErrorDetail,
 }
 
-#[derive(Debug, Deserialize)]
-struct ManagementError {
+#[derive(Deserialize)]
+struct ErrorDetail {
     message: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename = "Error")]
-struct S3Error {
-    #[serde(rename = "Code")]
-    code: Option<String>,
-    #[serde(rename = "Message")]
-    message: Option<String>,
 }
 
 impl FbsClient {
@@ -108,31 +85,31 @@ impl FbsClient {
         base_url.set_query(None);
         base_url.set_fragment(None);
 
-        let http = Client::builder()
-            .connect_timeout(Duration::from_secs(10))
+        let agent = Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(10)))
             .build()
-            .context("failed to create HTTP client")?;
+            .into();
 
         Ok(Self {
             base_url,
-            token: config.token.trim().to_owned(),
-            sigv4_access_key: config.sigv4_access_key.trim().to_owned(),
-            sigv4_secret_key: config.sigv4_secret_key.trim().to_owned(),
-            http,
+            auth_header: format!("Bearer {}", config.token.trim()),
+            agent,
         })
     }
 
     pub fn validate_access(&self) -> Result<()> {
-        let url = self.url(&[])?;
+        let url = self.url(&["api", "management", "metrics"])?;
         let response = self
-            .authenticated(self.http.get(url))
-            .send()
+            .agent
+            .get(url.as_str())
+            .header("Authorization", &self.auth_header)
+            .call()
             .context("could not connect to the FBS server")?;
 
         if response.status().is_success() {
             return Ok(());
         }
-
         Err(response_error(response, "authentication failed"))
     }
 
@@ -143,14 +120,15 @@ impl FbsClient {
         key: &str,
         content_type: &str,
         lifetime: LinkLifetime,
-    ) -> Result<UploadResult> {
+        alias: Option<&str>,
+    ) -> Result<ShareLinkResult> {
         validate_bucket(bucket)?;
         validate_key(key)?;
         let expires = resolve_lifetime(lifetime)?;
 
         self.ensure_bucket(bucket)?;
         self.put_object(file_path, bucket, key, content_type)?;
-        self.link_for(bucket, key, expires)
+        self.request_share_link(bucket, key, expires, alias)
     }
 
     pub fn list_objects(&self, bucket: &str, prefix: Option<&str>) -> Result<Vec<ObjectInfo>> {
@@ -160,26 +138,24 @@ impl FbsClient {
         }
 
         let mut objects = Vec::new();
-        let mut continuation_token: Option<String> = None;
+        let mut cursor: Option<String> = None;
         loop {
-            let page = self.list_objects_page(bucket, prefix, continuation_token.as_deref())?;
-            for object in page.contents {
-                let content_type = self.object_content_type(bucket, &object.key)?;
+            let page = self.list_objects_page(bucket, prefix, cursor.as_deref())?;
+            for item in page.objects {
                 objects.push(ObjectInfo {
-                    key: object.key,
-                    uploaded_at: object.last_modified,
-                    size_bytes: object.size,
-                    content_type,
+                    key: item.key,
+                    uploaded_at: item.updated_at,
+                    size_bytes: item.size,
+                    content_type: item.content_type,
                 });
             }
-
             if !page.is_truncated {
                 break;
             }
-            if page.next_continuation_token.is_empty() {
-                bail!("server returned a truncated listing without a continuation token");
+            if page.next_cursor.is_empty() {
+                bail!("server returned a truncated listing without a cursor");
             }
-            continuation_token = Some(page.next_continuation_token);
+            cursor = Some(page.next_cursor);
         }
 
         Ok(objects)
@@ -190,74 +166,62 @@ impl FbsClient {
         bucket: &str,
         key: &str,
         lifetime: LinkLifetime,
-    ) -> Result<UploadResult> {
+        alias: Option<&str>,
+    ) -> Result<ShareLinkResult> {
         validate_bucket(bucket)?;
         validate_key(key)?;
         let expires = resolve_lifetime(lifetime)?;
-        self.object_content_type(bucket, key)?;
-        self.link_for(bucket, key, expires)
+        self.request_share_link(bucket, key, expires, alias)
     }
 
     fn list_objects_page(
         &self,
         bucket: &str,
         prefix: Option<&str>,
-        continuation_token: Option<&str>,
-    ) -> Result<ListBucketResponse> {
-        let mut url = self.url(&[bucket])?;
+        cursor: Option<&str>,
+    ) -> Result<ListObjectsResponse> {
+        let mut url = self.url(&["api", "management", "buckets", bucket, "objects"])?;
         {
             let mut query = url.query_pairs_mut();
-            query.append_pair("list-type", "2");
-            query.append_pair("max-keys", "1000");
+            query.append_pair("limit", "1000");
             if let Some(prefix) = prefix {
                 query.append_pair("prefix", prefix);
             }
-            if let Some(token) = continuation_token {
-                query.append_pair("continuation-token", token);
+            if let Some(cursor) = cursor {
+                query.append_pair("cursor", cursor);
             }
         }
 
-        let response = self
-            .authenticated(self.http.get(url))
-            .send()
+        let mut response = self
+            .agent
+            .get(url.as_str())
+            .header("Authorization", &self.auth_header)
+            .call()
             .with_context(|| format!("failed to list bucket {bucket}"))?;
+
         if !response.status().is_success() {
             return Err(response_error(response, "failed to list bucket"));
         }
 
-        let body = response.text().context("failed to read bucket listing")?;
-        from_xml_str(&body).context("server returned an invalid bucket listing")
-    }
-
-    fn object_content_type(&self, bucket: &str, key: &str) -> Result<String> {
-        let url = self.object_url(bucket, key)?;
-        let response = self
-            .authenticated(self.http.head(url))
-            .send()
-            .with_context(|| format!("failed to inspect {bucket}/{key}"))?;
-        if !response.status().is_success() {
-            return Err(response_error(response, "object not found"));
-        }
-
-        Ok(response
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("application/octet-stream")
-            .to_owned())
+        response
+            .body_mut()
+            .read_json()
+            .context("server returned an invalid object listing")
     }
 
     fn ensure_bucket(&self, bucket: &str) -> Result<()> {
         let url = self.url(&[bucket])?;
         let response = self
-            .authenticated(self.http.head(url.clone()))
-            .send()
+            .agent
+            .head(url.as_str())
+            .header("Authorization", &self.auth_header)
+            .call()
             .with_context(|| format!("failed to check bucket {bucket}"))?;
 
         if response.status().is_success() {
             return Ok(());
         }
-        if response.status() != StatusCode::NOT_FOUND {
+        if response.status().as_u16() != 404 {
             return Err(response_error(
                 response,
                 "failed to check destination bucket",
@@ -265,14 +229,15 @@ impl FbsClient {
         }
 
         let response = self
-            .authenticated(self.http.put(url))
-            .body(Vec::new())
-            .send()
+            .agent
+            .put(url.as_str())
+            .header("Authorization", &self.auth_header)
+            .send_empty()
             .with_context(|| format!("failed to create bucket {bucket}"))?;
+
         if response.status().is_success() {
             return Ok(());
         }
-
         Err(response_error(
             response,
             "failed to create destination bucket",
@@ -288,96 +253,56 @@ impl FbsClient {
     ) -> Result<()> {
         let file = File::open(file_path)
             .with_context(|| format!("failed to open {}", file_path.display()))?;
+        let length = file
+            .metadata()
+            .with_context(|| format!("failed to stat {}", file_path.display()))?
+            .len();
+
         let url = self.object_url(bucket, key)?;
         let response = self
-            .authenticated(self.http.put(url))
-            .header(CONTENT_TYPE, content_type)
-            .body(file)
-            .send()
+            .agent
+            .put(url.as_str())
+            .header("Authorization", &self.auth_header)
+            .header("Content-Type", content_type)
+            .header("Content-Length", &length.to_string())
+            .send(ureq::SendBody::from_owned_reader(file))
             .with_context(|| format!("failed to upload {}", file_path.display()))?;
 
         if response.status().is_success() {
             return Ok(());
         }
-
         Err(response_error(response, "upload failed"))
     }
 
-    fn create_presigned_url(&self, bucket: &str, key: &str, expires: u32) -> Result<UploadResult> {
-        let credentials = Credentials::new(
-            Some(&self.sigv4_access_key),
-            Some(&self.sigv4_secret_key),
-            None,
-            None,
-            None,
-        )
-        .context("invalid SigV4 credentials")?;
-        let region = Region::Custom {
-            region: "us-east-1".to_owned(),
-            endpoint: self.base_url.as_str().trim_end_matches('/').to_owned(),
+    fn request_share_link(
+        &self,
+        bucket: &str,
+        key: &str,
+        expires_in_seconds: Option<u64>,
+        alias: Option<&str>,
+    ) -> Result<ShareLinkResult> {
+        let url = self.url(&["api", "management", "share-links"])?;
+        let payload = CreateShareLinkRequest {
+            bucket,
+            key,
+            alias,
+            expires_in_seconds,
         };
-        let bucket_client = Bucket::new(bucket, region, credentials)
-            .context("failed to prepare signed link")?
-            .with_path_style();
-        let url = bucket_client
-            .presign_get(key, expires, None)
-            .context("file uploaded, but signed link creation failed")?;
-        let expires_at = time::OffsetDateTime::now_utc()
-            .checked_add(time::Duration::seconds(i64::from(expires)))
-            .context("signed link expiration overflow")?
-            .format(&time::format_description::well_known::Rfc3339)
-            .context("failed to format signed link expiration")?;
-        Ok(UploadResult {
-            url,
-            bucket: bucket.to_owned(),
-            key: key.to_owned(),
-            expires_at,
-        })
-    }
-
-    fn link_for(&self, bucket: &str, key: &str, expires: Option<u32>) -> Result<UploadResult> {
-        match expires {
-            Some(seconds) => self.create_presigned_url(bucket, key, seconds),
-            None => self.create_permanent_link(bucket, key),
-        }
-    }
-
-    fn create_permanent_link(&self, bucket: &str, key: &str) -> Result<UploadResult> {
-        let url = self.public_url_endpoint(bucket, key)?;
-        let response = self
-            .authenticated(self.http.post(url))
-            .json(&PublicUrlRequest {
-                expires_in_seconds: PERMANENT_LINK_TTL_SECONDS,
-            })
-            .send()
-            .with_context(|| format!("failed to request a permanent link for {bucket}/{key}"))?;
+        let mut response = self
+            .agent
+            .post(url.as_str())
+            .header("Authorization", &self.auth_header)
+            .send_json(&payload)
+            .with_context(|| format!("failed to create share link for {bucket}/{key}"))?;
 
         if !response.status().is_success() {
-            let status = response.status();
-            let error = response_error(response, "failed to create permanent link");
-            return Err(error.context(permanent_link_hint(status)));
+            return Err(response_error(response, "failed to create share link"));
         }
 
-        let body: PublicUrlResponse = response
-            .json()
-            .context("server returned an invalid permanent link response")?;
-        Ok(UploadResult {
-            url: body.url,
-            bucket: bucket.to_owned(),
-            key: key.to_owned(),
-            expires_at: body.expires_at,
-        })
-    }
-
-    fn public_url_endpoint(&self, bucket: &str, key: &str) -> Result<Url> {
-        self.url(&public_url_segments(bucket, key))
-    }
-
-    fn authenticated(
-        &self,
-        request: reqwest::blocking::RequestBuilder,
-    ) -> reqwest::blocking::RequestBuilder {
-        request.header(AUTHORIZATION, format!("Bearer {}", self.token))
+        response
+            .body_mut()
+            .read_json()
+            .context("server returned an invalid share link response")
     }
 
     fn object_url(&self, bucket: &str, key: &str) -> Result<Url> {
@@ -403,13 +328,6 @@ fn build_url(base_url: &Url, segments: &[&str]) -> Result<Url> {
         path.extend(segments.iter().copied());
     }
     Ok(url)
-}
-
-fn public_url_segments<'a>(bucket: &'a str, key: &'a str) -> Vec<&'a str> {
-    let mut segments = vec!["api", "management", "buckets", bucket, "objects"];
-    segments.extend(key.split('/'));
-    segments.push("public-url");
-    segments
 }
 
 fn validate_bucket(bucket: &str) -> Result<()> {
@@ -450,63 +368,42 @@ fn validate_prefix(prefix: &str) -> Result<()> {
     Ok(())
 }
 
-fn resolve_lifetime(lifetime: LinkLifetime) -> Result<Option<u32>> {
+fn resolve_lifetime(lifetime: LinkLifetime) -> Result<Option<u64>> {
     match lifetime {
-        LinkLifetime::Seconds(seconds) => validate_expiry(seconds).map(Some),
         LinkLifetime::Permanent => Ok(None),
+        LinkLifetime::Seconds(seconds) => {
+            if seconds == 0 || seconds > MAX_SHARE_TTL_SECONDS {
+                bail!("link lifetime must be between 1 and {MAX_SHARE_TTL_SECONDS} seconds");
+            }
+            Ok(Some(seconds))
+        }
     }
 }
 
-fn permanent_link_hint(status: StatusCode) -> String {
-    match status {
-        StatusCode::SERVICE_UNAVAILABLE => {
-            "the server has public read signing disabled; set FBS_PUBLIC_READ_SIGNING_SECRET (at least 32 bytes) on the server".to_owned()
-        }
-        StatusCode::BAD_REQUEST => {
-            "the server's maximum public link lifetime is below 100 years; raise FBS_PUBLIC_READ_MAX_TTL (for example FBS_PUBLIC_READ_MAX_TTL=876000h) on the server".to_owned()
-        }
-        StatusCode::FORBIDDEN => {
-            "the saved credentials are not an admin; permanent links require the admin management API".to_owned()
-        }
-        _ => "the server refused to create a permanent link".to_owned(),
-    }
-}
-
-fn validate_expiry(expires: u64) -> Result<u32> {
-    let expires = u32::try_from(expires).context("link lifetime is too large")?;
-    if !(1..=604_800).contains(&expires) {
-        bail!("link lifetime must be between 1 and 604800 seconds");
-    }
-    Ok(expires)
-}
-
-fn response_error(response: Response, fallback: &str) -> anyhow::Error {
+fn response_error(mut response: Response<ureq::Body>, fallback: &str) -> anyhow::Error {
     let status = response.status();
-    let body = response.text().unwrap_or_default();
-    let message = serde_json::from_str::<ManagementErrorEnvelope>(&body)
-        .ok()
-        .map(|error| error.error.message)
-        .or_else(|| {
-            from_xml_str::<S3Error>(&body)
-                .ok()
-                .map(|error| match (error.code, error.message) {
-                    (Some(code), Some(message)) => format!("{code}: {message}"),
-                    (Some(code), None) => code,
-                    (None, Some(message)) => message,
-                    (None, None) => fallback.to_owned(),
-                })
-        })
-        .filter(|message| !message.trim().is_empty())
-        .unwrap_or_else(|| fallback.to_owned());
+    let body = response.body_mut().read_to_string().unwrap_or_default();
+    let message = parse_error_message(&body, fallback);
     anyhow!("{message} (HTTP {status})")
+}
+
+fn parse_error_message(body: &str, fallback: &str) -> String {
+    serde_json::from_str::<ErrorEnvelope>(body)
+        .ok()
+        .map(|envelope| envelope.error.message)
+        .filter(|message| !message.trim().is_empty())
+        .unwrap_or_else(|| fallback.to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
 
     #[test]
-    fn object_paths_are_encoded_without_losing_slashes() {
+    fn object_paths_encode_without_losing_slashes() {
         let base =
             Url::parse("https://storage.example.com/old/path?ignored=yes").expect("base URL");
         let url =
@@ -519,34 +416,32 @@ mod tests {
     }
 
     #[test]
-    fn permanent_link_endpoint_encodes_key_without_losing_slashes() {
-        let base = Url::parse("https://storage.example.com").expect("base URL");
-        let url = build_url(
-            &base,
-            &public_url_segments("uploads", "reports/hello world#.txt"),
-        )
-        .expect("permanent link endpoint");
-
-        assert_eq!(
-            url.as_str(),
-            "https://storage.example.com/api/management/buckets/uploads/objects/reports/hello%20world%23.txt/public-url"
-        );
-    }
-
-    #[test]
-    fn permanent_link_request_serializes_long_expiry() {
-        let request = PublicUrlRequest {
-            expires_in_seconds: PERMANENT_LINK_TTL_SECONDS,
+    fn share_link_payload_omits_optional_fields() {
+        let permanent = CreateShareLinkRequest {
+            bucket: "uploads",
+            key: "a.png",
+            alias: None,
+            expires_in_seconds: None,
         };
-
         assert_eq!(
-            serde_json::to_string(&request).expect("serialize"),
-            r#"{"expires_in_seconds":3153600000}"#
+            serde_json::to_string(&permanent).expect("serialize"),
+            r#"{"bucket":"uploads","key":"a.png"}"#
+        );
+
+        let expiring = CreateShareLinkRequest {
+            bucket: "uploads",
+            key: "a.png",
+            alias: Some("hero"),
+            expires_in_seconds: Some(3600),
+        };
+        assert_eq!(
+            serde_json::to_string(&expiring).expect("serialize"),
+            r#"{"bucket":"uploads","key":"a.png","alias":"hero","expires_in_seconds":3600}"#
         );
     }
 
     #[test]
-    fn lifetime_resolves_to_validated_expiry() {
+    fn lifetime_validation_accepts_permanent_and_bounded_seconds() {
         assert_eq!(
             resolve_lifetime(LinkLifetime::Permanent).expect("permanent"),
             None
@@ -556,27 +451,14 @@ mod tests {
             Some(3600)
         );
         assert!(resolve_lifetime(LinkLifetime::Seconds(0)).is_err());
-        assert!(resolve_lifetime(LinkLifetime::Seconds(604_801)).is_err());
+        assert!(resolve_lifetime(LinkLifetime::Seconds(MAX_SHARE_TTL_SECONDS + 1)).is_err());
     }
 
     #[test]
-    fn invalid_keys_are_rejected_locally() {
-        for key in [
-            "",
-            "/absolute",
-            "../secret",
-            "folder/../secret",
-            "line\nbreak",
-        ] {
-            assert!(
-                validate_key(key).is_err(),
-                "key should be rejected: {key:?}"
-            );
+    fn invalid_keys_and_buckets_are_rejected() {
+        for key in ["", "/abs", "../secret", "dir/../secret", "line\nbreak"] {
+            assert!(validate_key(key).is_err(), "expected invalid key: {key:?}");
         }
-    }
-
-    #[test]
-    fn common_bucket_name_is_valid() {
         assert!(validate_bucket("agent-uploads").is_ok());
         assert!(validate_bucket("public").is_err());
         assert!(validate_bucket("UPPERCASE").is_err());
@@ -584,15 +466,45 @@ mod tests {
     }
 
     #[test]
-    fn list_bucket_xml_is_parsed() {
-        let response: ListBucketResponse = from_xml_str(
-            r#"<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>report.pdf</Key><LastModified>2026-08-12T12:00:00.000Z</LastModified><Size>42</Size></Contents></ListBucketResult>"#,
-        )
-        .expect("parse listing");
+    fn management_error_message_is_extracted() {
+        assert_eq!(
+            parse_error_message(
+                r#"{"error":{"code":"not_found","message":"object not found"}}"#,
+                "fallback"
+            ),
+            "object not found"
+        );
+        assert_eq!(parse_error_message("plain text", "fallback"), "fallback");
+    }
 
-        assert!(!response.is_truncated);
-        assert_eq!(response.contents.len(), 1);
-        assert_eq!(response.contents[0].key, "report.pdf");
-        assert_eq!(response.contents[0].size, 42);
+    #[test]
+    fn list_objects_reads_management_json() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+        let addr = listener.local_addr().expect("local addr");
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let body = r#"{"bucket":"uploads","prefix":"","delimiter":"","limit":1000,"is_truncated":false,"next_cursor":"","objects":[{"key":"report.pdf","size":42,"etag":"abc","content_type":"application/pdf","created_at":"2026-08-12T12:00:00Z","updated_at":"2026-08-12T12:00:00Z"}],"common_prefixes":[]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).expect("write");
+        });
+
+        let client = FbsClient::new(&Config {
+            server: format!("http://{addr}"),
+            token: "test-token".into(),
+        })
+        .expect("client");
+        let objects = client.list_objects("uploads", None).expect("list objects");
+        server.join().expect("server thread");
+
+        assert_eq!(objects.len(), 1);
+        assert_eq!(objects[0].key, "report.pdf");
+        assert_eq!(objects[0].size_bytes, 42);
+        assert_eq!(objects[0].content_type, "application/pdf");
     }
 }

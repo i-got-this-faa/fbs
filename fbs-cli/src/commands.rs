@@ -12,16 +12,12 @@ pub struct UploadArgs {
     pub key: Option<String>,
     pub expires: u64,
     pub permanent: bool,
+    pub alias: Option<String>,
     pub content_type: Option<String>,
     pub json: bool,
 }
 
-pub fn login(
-    server: Option<String>,
-    token: Option<String>,
-    sigv4_access_key: Option<String>,
-    sigv4_secret_key: Option<String>,
-) -> Result<()> {
+pub fn login(server: Option<String>, token: Option<String>) -> Result<()> {
     let server = match server {
         Some(server) => server,
         None if io::stdin().is_terminal() => prompt("FBS server", Some(DEFAULT_SERVER))?,
@@ -34,22 +30,13 @@ pub fn login(
         }
         None => bail!("--token is required when login is not running in a terminal"),
     };
-    let sigv4_access_key =
-        read_secret(sigv4_access_key, "SigV4 access key: ", "--sigv4-access-key")?;
-    let sigv4_secret_key =
-        read_secret(sigv4_secret_key, "SigV4 secret key: ", "--sigv4-secret-key")?;
 
     let config = Config {
         server: normalize_server(&server),
         token: token.trim().to_owned(),
-        sigv4_access_key: sigv4_access_key.trim().to_owned(),
-        sigv4_secret_key: sigv4_secret_key.trim().to_owned(),
     };
-    if config.token.is_empty()
-        || config.sigv4_access_key.is_empty()
-        || config.sigv4_secret_key.is_empty()
-    {
-        bail!("credentials cannot be empty");
+    if config.token.is_empty() {
+        bail!("Bearer token cannot be empty");
     }
 
     eprintln!("Checking credentials...");
@@ -88,22 +75,17 @@ pub fn upload(args: UploadArgs) -> Result<()> {
         args.bucket,
         key
     );
-    let lifetime = if args.permanent {
-        LinkLifetime::Permanent
-    } else {
-        LinkLifetime::Seconds(args.expires)
-    };
-    let result = client.upload(&args.file, &args.bucket, &key, &content_type, lifetime)?;
+    let lifetime = to_lifetime(args.expires, args.permanent);
+    let result = client.upload(
+        &args.file,
+        &args.bucket,
+        &key,
+        &content_type,
+        lifetime,
+        args.alias.as_deref(),
+    )?;
 
-    if args.json {
-        println!(
-            "{}",
-            serde_json::to_string(&result).context("failed to encode upload result")?
-        );
-    } else {
-        println!("{}", result.url);
-    }
-    Ok(())
+    emit_link(&result, args.json)
 }
 
 pub fn list(bucket: String, prefix: Option<String>, json: bool) -> Result<()> {
@@ -128,24 +110,19 @@ pub fn list(bucket: String, prefix: Option<String>, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn link(bucket: String, key: String, expires: u64, permanent: bool, json: bool) -> Result<()> {
+pub fn link(
+    bucket: String,
+    key: String,
+    expires: u64,
+    permanent: bool,
+    alias: Option<String>,
+    json: bool,
+) -> Result<()> {
     let config = config::load_with_env()?;
-    let lifetime = if permanent {
-        LinkLifetime::Permanent
-    } else {
-        LinkLifetime::Seconds(expires)
-    };
-    let result = FbsClient::new(&config)?.create_link(&bucket, &key, lifetime)?;
+    let lifetime = to_lifetime(expires, permanent);
+    let result = FbsClient::new(&config)?.create_link(&bucket, &key, lifetime, alias.as_deref())?;
 
-    if json {
-        println!(
-            "{}",
-            serde_json::to_string(&result).context("failed to encode link result")?
-        );
-    } else {
-        println!("{}", result.url);
-    }
-    Ok(())
+    emit_link(&result, json)
 }
 
 pub fn status() -> Result<()> {
@@ -165,18 +142,28 @@ pub fn logout() -> Result<()> {
     Ok(())
 }
 
-fn normalize_server(server: &str) -> String {
-    server.trim().trim_end_matches('/').to_owned()
+fn to_lifetime(expires: u64, permanent: bool) -> LinkLifetime {
+    if permanent {
+        LinkLifetime::Permanent
+    } else {
+        LinkLifetime::Seconds(expires)
+    }
 }
 
-fn read_secret(value: Option<String>, prompt: &str, flag: &str) -> Result<String> {
-    match value {
-        Some(value) => Ok(value),
-        None if io::stdin().is_terminal() => {
-            rpassword::prompt_password(prompt).context("failed to read credential")
-        }
-        None => bail!("{flag} is required when login is not running in a terminal"),
+fn emit_link(result: &crate::api::ShareLinkResult, json: bool) -> Result<()> {
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(result).context("failed to encode share link result")?
+        );
+    } else {
+        println!("{}", result.url);
     }
+    Ok(())
+}
+
+fn normalize_server(server: &str) -> String {
+    server.trim().trim_end_matches('/').to_owned()
 }
 
 fn prompt(label: &str, default: Option<&str>) -> Result<String> {
