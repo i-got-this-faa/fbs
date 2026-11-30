@@ -147,11 +147,36 @@ Point the dashboard at `http://127.0.0.1:9000` and paste the `bearer_token` retu
 
 ## CLI
 
-`fbs-cli` installs the `fbs` binary for uploading files and printing revocable share links:
+`fbs-cli` provides the `fbs` binary for uploading files and printing revocable share links.
+
+### Install the CLI
+
+Prebuilt binaries for Linux, macOS, and Windows (amd64 and arm64) are attached to [GitHub Releases](https://github.com/i-got-this-faa/fbs/releases), with SHA-256 checksums in `sha256sums.txt`. Download the asset for your platform from the latest published release and put `fbs` on your `PATH`:
+
+| Platform | Asset |
+| --- | --- |
+| Linux x86_64 | [`fbs-linux-amd64`](https://github.com/i-got-this-faa/fbs/releases/latest/download/fbs-linux-amd64) |
+| Linux arm64 | [`fbs-linux-arm64`](https://github.com/i-got-this-faa/fbs/releases/latest/download/fbs-linux-arm64) |
+| macOS Intel | [`fbs-darwin-amd64`](https://github.com/i-got-this-faa/fbs/releases/latest/download/fbs-darwin-amd64) |
+| macOS Apple Silicon | [`fbs-darwin-arm64`](https://github.com/i-got-this-faa/fbs/releases/latest/download/fbs-darwin-arm64) |
+| Windows x86_64 | [`fbs-windows-amd64.exe`](https://github.com/i-got-this-faa/fbs/releases/latest/download/fbs-windows-amd64.exe) |
+| Windows arm64 | [`fbs-windows-arm64.exe`](https://github.com/i-got-this-faa/fbs/releases/latest/download/fbs-windows-arm64.exe) |
+
+```bash
+curl -L -o fbs https://github.com/i-got-this-faa/fbs/releases/latest/download/fbs-linux-amd64
+chmod +x fbs
+```
+
+To build from source:
 
 ```bash
 cd fbs-cli
 cargo install --path .
+```
+
+Then log in and upload a file:
+
+```bash
 fbs login --server http://127.0.0.1:9000
 link="$(fbs upload ./report.pdf)"
 ```
