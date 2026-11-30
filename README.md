@@ -13,9 +13,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/i-got-this-faa/fbs" alt="License: GPL-3.0"></a>
   <a href="https://github.com/i-got-this-faa/fbs/releases"><img src="https://img.shields.io/github/v/release/i-got-this-faa/fbs" alt="Latest Release"></a>
   <a href="fbs-core/go.mod"><img src="https://img.shields.io/github/go-mod/go-version/i-got-this-faa/fbs?filename=fbs-core%2Fgo.mod" alt="Go Version"></a>
-  <a href="https://github.com/i-got-this-faa/fbs"><img src="https://img.shields.io/github/stars/i-got-this-faa/fbs" alt="GitHub Stars"></a>
-  <a href="https://fbs.faaa.me"><img src="https://img.shields.io/badge/website-fbs.faaa.me-000?logo=vercel&logoColor=white" alt="Website"></a>
-  <a href="https://github.com/i-got-this-faa/fbs/packages"><img src="https://img.shields.io/badge/GHCR-fbs-2496ED?logo=docker&logoColor=white" alt="GHCR"></a>
+  <a href="https://github.com/i-got-this-faa/fbs/compare/v0.3.1...main"><img src="https://img.shields.io/github/commits-since/i-got-this-faa/fbs/latest" alt="Commits since latest release"></a>
+  <a href="https://github.com/i-got-this-faa/fbs/commits/main"><img src="https://img.shields.io/github/last-commit/i-got-this-faa/fbs/main" alt="Last commit"></a>
+  <a href="https://github.com/i-got-this-faa/fbs/issues"><img src="https://img.shields.io/github/issues/i-got-this-faa/fbs" alt="Open issues"></a>
 </p>
 
 <p align="center">
