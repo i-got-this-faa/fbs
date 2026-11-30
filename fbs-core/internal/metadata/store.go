@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/i-got-this-faa/fbs/migrations"
+	"github.com/i-got-this-faa/fbs/fbs-core/migrations"
 	_ "modernc.org/sqlite"
 )
 

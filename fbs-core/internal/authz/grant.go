@@ -1,6 +1,6 @@
 package authz
 
-import "github.com/i-got-this-faa/fbs/internal/iam"
+import "github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 
 // Grant is the authorization view of a persisted resource grant.
 // Metadata repositories map store rows into this shape.

@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/i-got-this-faa/fbs/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
 )
 
 // MaxJSONBodyBytes bounds management and setup control requests.

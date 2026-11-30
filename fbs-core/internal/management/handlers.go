@@ -4,11 +4,11 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/i-got-this-faa/fbs/internal/config"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
-	"github.com/i-got-this-faa/fbs/internal/publicread"
-	"github.com/i-got-this-faa/fbs/internal/s3compat"
-	"github.com/i-got-this-faa/fbs/internal/storage"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/config"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/publicread"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3compat"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
 type Handlers struct {

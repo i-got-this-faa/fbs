@@ -7,8 +7,8 @@ import (
 	sqlite "modernc.org/sqlite"
 	lib "modernc.org/sqlite/lib"
 
-	"github.com/i-got-this-faa/fbs/internal/iam"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
 
 func (h *ObjectHandlers) DeleteBucket(w http.ResponseWriter, r *http.Request) {

@@ -3,8 +3,8 @@ package s3
 import (
 	"net/http"
 
-	"github.com/i-got-this-faa/fbs/internal/iam"
-	"github.com/i-got-this-faa/fbs/internal/s3compat"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3compat"
 )
 
 func (h *ObjectHandlers) HeadBucket(w http.ResponseWriter, r *http.Request) {

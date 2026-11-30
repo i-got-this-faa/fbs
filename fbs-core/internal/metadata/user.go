@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/i-got-this-faa/fbs/internal/iam"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 )
 
 // User represents a row in the users table.

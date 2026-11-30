@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/i-got-this-faa/fbs/internal/auth"
-	"github.com/i-got-this-faa/fbs/internal/iam"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 )
 
 // DecisionRequest is the input to authorization evaluation.

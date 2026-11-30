@@ -8,8 +8,8 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/i-got-this-faa/fbs/internal/config"
-	httpapi "github.com/i-got-this-faa/fbs/internal/http"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/config"
+	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
 )
 
 // serve runs the HTTP server until it fails or ctx is done, then shuts it

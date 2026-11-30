@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/i-got-this-faa/fbs/internal/auth"
-	"github.com/i-got-this-faa/fbs/internal/iam"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 )
 
 func integritySigner(t *testing.T, env downloadTestEnv) auth.SigV4Credentials {

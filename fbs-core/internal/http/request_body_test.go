@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/i-got-this-faa/fbs/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
 )
 
 func TestReadBodyEnforcesExactLimit(t *testing.T) {

@@ -7,9 +7,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/cors"
-	"github.com/i-got-this-faa/fbs/internal/config"
-	appmiddleware "github.com/i-got-this-faa/fbs/internal/http/middleware"
-	"github.com/i-got-this-faa/fbs/internal/responses"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/config"
+	appmiddleware "github.com/i-got-this-faa/fbs/fbs-core/internal/http/middleware"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/responses"
 )
 
 type statusResponse struct {

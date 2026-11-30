@@ -7,14 +7,14 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/i-got-this-faa/fbs/internal/auth"
-	"github.com/i-got-this-faa/fbs/internal/config"
-	httpapi "github.com/i-got-this-faa/fbs/internal/http"
-	appmiddleware "github.com/i-got-this-faa/fbs/internal/http/middleware"
-	"github.com/i-got-this-faa/fbs/internal/iam"
-	"github.com/i-got-this-faa/fbs/internal/management"
-	"github.com/i-got-this-faa/fbs/internal/s3"
-	"github.com/i-got-this-faa/fbs/internal/setup"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/config"
+	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
+	appmiddleware "github.com/i-got-this-faa/fbs/fbs-core/internal/http/middleware"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/management"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/setup"
 )
 
 func newRouter(cfg config.Config, logger *slog.Logger, app *app) http.Handler {

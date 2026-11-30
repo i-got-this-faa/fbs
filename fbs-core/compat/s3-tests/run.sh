@@ -16,7 +16,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+MODULE_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 WORKDIR="${FBS_S3_TESTS_WORKDIR:-${SCRIPT_DIR}/.workdir}"
 S3_TESTS_DIR="${WORKDIR}/s3-tests"
 S3_TESTS_REPO="${FBS_S3_TESTS_REPO:-https://github.com/ceph/s3-tests.git}"
@@ -125,7 +125,7 @@ clone_s3_tests() {
 
 build_server() {
   log "building fbs-core server"
-  go build -o "${SERVER_BIN}" "${REPO_ROOT}/cmd/server"
+  (cd "${MODULE_ROOT}" && go build -o "${SERVER_BIN}" ./cmd/server)
 }
 
 pick_port() {

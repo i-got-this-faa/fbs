@@ -5,10 +5,24 @@
 .env.*
 !.env.example
 
+# Non-backend monorepo surfaces
+fbs-web/
+fbs-cli/
+fbs-landing/
+docs/
+plan/
+*.md
+
+# Local runtime & build artifacts
 *.db
 *.db-shm
 *.db-wal
 data/
+fbs-core/data/
+fbs-core/compat/s3-tests/.workdir/
+fbs-core/compat/s3-tests/results/*.log
+server
+fbs-core/server
 
 bin/
 build/

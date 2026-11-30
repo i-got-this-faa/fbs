@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/i-got-this-faa/fbs/internal/auth"
-	"github.com/i-got-this-faa/fbs/internal/authz"
-	"github.com/i-got-this-faa/fbs/internal/iam"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/authz"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
 
 // authorize checks whether the request principal may perform action on the

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/i-got-this-faa/fbs/internal/config"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/config"
 )
 
 func TestHealthz(t *testing.T) {

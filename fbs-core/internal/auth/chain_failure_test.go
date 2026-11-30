@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/i-got-this-faa/fbs/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
 
 func TestBearerSkipsOtherSchemesBeforeTokenValidation(t *testing.T) {

@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	httpapi "github.com/i-got-this-faa/fbs/internal/http"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
-	"github.com/i-got-this-faa/fbs/internal/publicread"
+	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/publicread"
 )
 
 func (h *Handlers) CreatePublicObjectURL(w http.ResponseWriter, r *http.Request) {

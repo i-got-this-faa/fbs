@@ -19,14 +19,14 @@ import (
 	"uuid"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/i-got-this-faa/fbs/internal/auth"
-	"github.com/i-got-this-faa/fbs/internal/config"
-	httpapi "github.com/i-got-this-faa/fbs/internal/http"
-	"github.com/i-got-this-faa/fbs/internal/management"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
-	"github.com/i-got-this-faa/fbs/internal/publicread"
-	"github.com/i-got-this-faa/fbs/internal/s3"
-	"github.com/i-got-this-faa/fbs/internal/storage"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/config"
+	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/management"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/publicread"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
 type managementTestEnv struct {

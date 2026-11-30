@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/i-got-this-faa/fbs/internal/auth"
-	httpapi "github.com/i-got-this-faa/fbs/internal/http"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
-	"github.com/i-got-this-faa/fbs/internal/s3compat"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
+	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3compat"
 )
 
 type createBucketConfiguration struct {

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"net/http"
 
-	httpapi "github.com/i-got-this-faa/fbs/internal/http"
-	"github.com/i-got-this-faa/fbs/internal/iam"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
+	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
 
 var (

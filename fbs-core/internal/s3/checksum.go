@@ -16,7 +16,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/i-got-this-faa/fbs/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
 )
 
 type checksumPipeline struct {

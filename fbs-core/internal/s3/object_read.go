@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"time"
 
-	httpapi "github.com/i-got-this-faa/fbs/internal/http"
-	"github.com/i-got-this-faa/fbs/internal/iam"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
-	"github.com/i-got-this-faa/fbs/internal/storage"
+	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
 func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Request, bucketName, key string) (*metadata.Object, bool) {

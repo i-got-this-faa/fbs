@@ -8,10 +8,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/i-got-this-faa/fbs/internal/config"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
-	"github.com/i-got-this-faa/fbs/internal/s3"
-	"github.com/i-got-this-faa/fbs/internal/storage"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/config"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
 func main() {

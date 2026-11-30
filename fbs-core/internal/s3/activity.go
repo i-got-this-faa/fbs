@@ -3,8 +3,8 @@ package s3
 import (
 	"net/http"
 
-	"github.com/i-got-this-faa/fbs/internal/metadata"
-	"github.com/i-got-this-faa/fbs/internal/objectops"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/objectops"
 )
 
 // recordActivity audits a completed operation. Activity is not part of the

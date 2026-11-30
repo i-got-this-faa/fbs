@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/i-got-this-faa/fbs/internal/metadata"
-	"github.com/i-got-this-faa/fbs/internal/storage"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
 // StaleMultipartCleanup removes multipart uploads older than ttl every interval

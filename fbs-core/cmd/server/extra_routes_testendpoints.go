@@ -7,7 +7,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/i-got-this-faa/fbs/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
 )
 
 func registerExtraRoutes(r chi.Router, chain auth.Authenticator, errHandler func(http.ResponseWriter, *http.Request, error)) {

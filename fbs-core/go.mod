@@ -1,4 +1,4 @@
-module github.com/i-got-this-faa/fbs
+module github.com/i-got-this-faa/fbs/fbs-core
 
 go 1.27
 

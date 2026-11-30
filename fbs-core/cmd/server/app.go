@@ -7,15 +7,15 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/i-got-this-faa/fbs/internal/auth"
-	"github.com/i-got-this-faa/fbs/internal/config"
-	"github.com/i-got-this-faa/fbs/internal/management"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
-	"github.com/i-got-this-faa/fbs/internal/objectops"
-	"github.com/i-got-this-faa/fbs/internal/publicread"
-	"github.com/i-got-this-faa/fbs/internal/s3"
-	"github.com/i-got-this-faa/fbs/internal/setup"
-	"github.com/i-got-this-faa/fbs/internal/storage"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/config"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/management"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/objectops"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/publicread"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/setup"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
 // app holds the wired handlers and the dependencies that run needs directly.

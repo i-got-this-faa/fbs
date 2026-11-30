@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/i-got-this-faa/fbs/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
 
 // seedBucketCleanupFiles creates real root and nested objects and returns their

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/i-got-this-faa/fbs/internal/auth"
-	"github.com/i-got-this-faa/fbs/internal/management"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/management"
 )
 
 type errorAuthenticator struct {

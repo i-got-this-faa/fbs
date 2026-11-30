@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/i-got-this-faa/fbs/internal/responses"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/responses"
 )
 
 const (

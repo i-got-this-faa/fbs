@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/i-got-this-faa/fbs/internal/config"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/config"
 )
 
 type shutdownLogHandler struct {

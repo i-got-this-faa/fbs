@@ -3,8 +3,8 @@ package s3
 import (
 	"context"
 
-	"github.com/i-got-this-faa/fbs/internal/authz"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/authz"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
 
 // NewAuthzEvaluator builds an evaluator backed by the grant repository.

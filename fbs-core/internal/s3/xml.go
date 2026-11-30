@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
-	appmiddleware "github.com/i-got-this-faa/fbs/internal/http/middleware"
+	appmiddleware "github.com/i-got-this-faa/fbs/fbs-core/internal/http/middleware"
 )
 
 type S3Error struct {

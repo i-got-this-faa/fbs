@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/i-got-this-faa/fbs/migrations"
+	"github.com/i-got-this-faa/fbs/fbs-core/migrations"
 )
 
 func TestLegacyMultipartUpgradeRemainsReadable(t *testing.T) {

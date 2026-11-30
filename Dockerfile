@@ -3,10 +3,10 @@ FROM --platform=$BUILDPLATFORM golang:1.27.0-alpine AS build
 
 WORKDIR /src
 
-COPY go.mod go.sum ./
+COPY fbs-core/go.mod fbs-core/go.sum ./
 RUN go mod download
 
-COPY . .
+COPY fbs-core/ ./
 
 
 ARG TARGETOS

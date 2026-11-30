@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/i-got-this-faa/fbs/internal/storage"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
 type pausedObjectLookup struct {

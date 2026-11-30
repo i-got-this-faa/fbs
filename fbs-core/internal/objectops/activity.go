@@ -3,8 +3,8 @@ package objectops
 import (
 	"context"
 
-	"github.com/i-got-this-faa/fbs/internal/auth"
-	"github.com/i-got-this-faa/fbs/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
 
 // RecordActivity stores an audit event attributed to the request principal.

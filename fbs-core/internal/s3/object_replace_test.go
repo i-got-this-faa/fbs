@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/i-got-this-faa/fbs/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
 
 func TestObjectWritesEnforceDestinationPreconditions(t *testing.T) {
