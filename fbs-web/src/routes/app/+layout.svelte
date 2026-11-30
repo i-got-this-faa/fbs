@@ -7,7 +7,7 @@
 	import { setKeysContext } from '$lib/stores/keys.svelte';
 	import { setDashboardContext } from '$lib/stores/dashboard.svelte';
 	import { setPageActionsContext } from '$lib/stores/page-actions.svelte';
-	import { setServerContext } from '$lib/stores/server.svelte';
+	import { setServerContext } from '$lib/stores/server-status.svelte';
 	import { setGrantsContext } from '$lib/stores/grants.svelte';
 	import { setShareLinksContext } from '$lib/stores/share-links.svelte';
 

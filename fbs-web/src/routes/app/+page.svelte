@@ -6,7 +6,7 @@
 	import { getBucketsContext } from '$lib/stores/buckets.svelte';
 	import { getDashboardContext } from '$lib/stores/dashboard.svelte';
 	import { getPageActionsContext } from '$lib/stores/page-actions.svelte';
-	import { getServerContext } from '$lib/stores/server.svelte';
+	import { getServerContext } from '$lib/stores/server-status.svelte';
 	import type { ActivityAction } from '$lib/types/api';
 	import { formatBytes, formatDate, timeAgo } from '$lib/utils/format';
 	import { onDestroy, onMount } from 'svelte';
