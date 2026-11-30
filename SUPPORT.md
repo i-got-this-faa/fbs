@@ -21,7 +21,7 @@ The [Operations troubleshooting section](./docs/operations.md) is a good first s
 
 ## Getting Help
 
-If the documentation doesn't answer your question, [open an issue](https://github.com/i-got-this-faa/fbs-core/issues/new) and use the **question** label. Please search [existing issues](https://github.com/i-got-this-faa/fbs-core/issues) first — your question may already have an answer.
+If the documentation doesn't answer your question, [open an issue](https://github.com/i-got-this-faa/fbs/issues/new) and use the **question** label. Please search [existing issues](https://github.com/i-got-this-faa/fbs/issues) first — your question may already have an answer.
 
 ## Reporting a Bug
 
@@ -41,7 +41,7 @@ If you can reproduce the problem with a minimal example (e.g. a `curl` command o
 
 ## Reporting a Security Vulnerability
 
-Please **do not** open a public GitHub issue for security vulnerabilities. Instead, report them privately via [GitHub's private vulnerability reporting](https://github.com/i-got-this-faa/fbs-core/security/advisories/new) so they can be triaged and patched before disclosure.
+Please **do not** open a public GitHub issue for security vulnerabilities. Instead, report them privately via [GitHub's private vulnerability reporting](https://github.com/i-got-this-faa/fbs/security/advisories/new) so they can be triaged and patched before disclosure.
 
 ## Feature Requests
 
