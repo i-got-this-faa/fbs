@@ -4,11 +4,28 @@ This quickstart runs `fbs-core` with Docker, creates the first admin credentials
 
 ## 1. Start The Container
 
-Use the published image from GitHub Container Registry:
+Two container images are published on GitHub Container Registry:
+
+- `ghcr.io/i-got-this-faa/fbs:latest` — Full image: `fbs-core` S3/API on port `9000` + `fbs-web` dashboard on port `9001`.
+- `ghcr.io/i-got-this-faa/fbs-core:latest` — Backend-only image: `fbs-core` S3/API on port `9000`.
+
+Run the full image (backend + dashboard):
 
 ```bash
 docker volume create fbs-data
 
+docker run -d \
+  --name fbs \
+  -p 9000:9000 \
+  -p 9001:9001 \
+  -v fbs-data:/var/lib/fbs \
+  -e FBS_PUBLIC_BASE_URL=http://127.0.0.1:9000 \
+  ghcr.io/i-got-this-faa/fbs:latest
+```
+
+Or run the backend-only image:
+
+```bash
 docker run -d \
   --name fbs-core \
   -p 9000:9000 \

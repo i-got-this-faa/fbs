@@ -40,6 +40,8 @@ def affected_jobs(paths):
                 jobs.add("docker")
         elif path.startswith("fbs-web/"):
             jobs.add("fbs_web")
+            if not path.startswith("fbs-web/tests/") and not name.endswith((".test.ts", ".spec.ts")):
+                jobs.add("docker")
         elif path.startswith("fbs-cli/"):
             jobs.add("fbs_cli")
         elif path.startswith("fbs-landing/"):

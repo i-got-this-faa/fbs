@@ -9,7 +9,7 @@
 - [`fbs-cli/`](./fbs-cli/): Minimal Rust CLI for uploading files and creating share links.
 - [`fbs-landing/`](./fbs-landing/): Astro landing page and documentation site (reads directly from [`docs/`](./docs/)).
 - [`docs/`](./docs/): Single source of truth documentation for architecture, configuration, APIs, storage, operations, and development.
-- [`Dockerfile`](./Dockerfile) & [`flake.nix`](./flake.nix): Container and Nix builds for `fbs-core`.
+- [`Dockerfile`](./Dockerfile) & [`flake.nix`](./flake.nix): Multi-target container builds (`fbs` full image on `:9000`/`:9001` and `fbs-core` backend-only image on `:9000`) and Nix build for `fbs-core`.
 
 ## Highlights
 

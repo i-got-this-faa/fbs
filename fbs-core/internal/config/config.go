@@ -33,10 +33,14 @@ var defaultCORSAllowedOrigins = []string{
 	"http://127.0.0.1:3000",
 	"http://localhost:5173",
 	"http://127.0.0.1:5173",
+	"http://localhost:9001",
+	"http://127.0.0.1:9001",
 }
 
 type Config struct {
 	HTTPAddr                 string
+	WebAddr                  string
+	WebDir                   string
 	DBPath                   string
 	DataDir                  string
 	DevMode                  bool
@@ -124,6 +128,8 @@ func Load() (Config, error) {
 
 	flagSet := flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 	httpAddr := flagSet.String("http-addr", envOrDefault("FBS_HTTP_ADDR", defaults.HTTPAddr), "HTTP listen address")
+	webAddr := flagSet.String("web-addr", envOrDefault("FBS_WEB_ADDR", defaults.WebAddr), "Optional listen address for the web dashboard console")
+	webDir := flagSet.String("web-dir", envOrDefault("FBS_WEB_DIR", defaults.WebDir), "Optional directory of static web dashboard files")
 	dbPath := flagSet.String("db-path", envOrDefault("FBS_DB_PATH", defaults.DBPath), "SQLite database path")
 	dataDir := flagSet.String("data-dir", envOrDefault("FBS_DATA_DIR", defaults.DataDir), "Data root directory")
 	devMode, err := boolFromEnvStrict("FBS_DEV", defaults.DevMode)
@@ -160,6 +166,8 @@ func Load() (Config, error) {
 
 	cfg := Config{
 		HTTPAddr:                 strings.TrimSpace(*httpAddr),
+		WebAddr:                  strings.TrimSpace(*webAddr),
+		WebDir:                   strings.TrimSpace(*webDir),
 		DBPath:                   strings.TrimSpace(*dbPath),
 		DataDir:                  strings.TrimSpace(*dataDir),
 		DevMode:                  *devModeFlag,
@@ -188,6 +196,13 @@ func Load() (Config, error) {
 func (c Config) Validate() error {
 	if c.HTTPAddr == "" {
 		return fmt.Errorf("http address is required")
+	}
+
+	if (c.WebAddr == "") != (c.WebDir == "") {
+		return fmt.Errorf("web address and web directory must both be set together")
+	}
+	if c.WebAddr != "" && c.WebAddr == c.HTTPAddr {
+		return fmt.Errorf("web address must differ from http address")
 	}
 
 	if c.DBPath == "" {

@@ -262,15 +262,27 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Docker image without pushing
+      - name: Build fbs-core (backend-only) Docker image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
+          target: fbs-core
           platforms: linux/amd64
           push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=fbs-core
+          cache-to: type=gha,mode=max,scope=fbs-core
+
+      - name: Build fbs (full backend + web) Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: fbs
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=fbs
+          cache-to: type=gha,mode=max,scope=fbs
 
   ci-gate:
     name: CI Gate

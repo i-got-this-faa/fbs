@@ -26,7 +26,8 @@ class CiScopeTests(unittest.TestCase):
         )
 
     def test_each_surface_maps_independently(self):
-        self.assertEqual(affected_jobs(["fbs-web/src/routes/+page.svelte"]), {"fbs_web"})
+        self.assertEqual(affected_jobs(["fbs-web/src/routes/+page.svelte"]), {"fbs_web", "docker"})
+        self.assertEqual(affected_jobs(["fbs-web/tests/fbs-031.test.ts"]), {"fbs_web"})
         self.assertEqual(affected_jobs(["fbs-cli/src/api.rs"]), {"fbs_cli"})
         self.assertEqual(affected_jobs(["fbs-landing/src/lib/docs.ts"]), {"fbs_landing"})
         self.assertEqual(affected_jobs(["Dockerfile"]), {"docker"})
