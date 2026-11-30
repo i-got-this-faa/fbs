@@ -1,5 +1,5 @@
 {
-  description = "fbs-core — S3-compatible object storage server";
+  description = "fbs — S3-compatible object storage monorepo";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -22,7 +22,7 @@
           inherit go;
           pname = "fbs-core";
           version = "0.2.0";
-          src = ./.;
+          src = ./fbs-core;
           vendorHash = "sha256-l7k8U8l4WyHIaHUIJIKjM5OZvzwGy+MfUXPWbrCOHDw=";
           subPackages = [ "./cmd/server" ];
           tags = [ "osusergo" "netgo" ];

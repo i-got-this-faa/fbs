@@ -16,10 +16,15 @@ agents
 
 # Go build and test output
 /server
+/fbs-core/server
 /main
 bin/
 *.test
 coverage.out
+
+# Python bytecode
+__pycache__/
+*.pyc
 
 # Local runtime state (default --db-path and --data-dir)
 *.db
@@ -29,7 +34,7 @@ data/
 .tmp/
 *.log
 
-# s3-tests harness is tracked under compat/s3-tests/ (scripts, markers, checklists).
+# s3-tests harness is tracked under fbs-core/compat/s3-tests/ (scripts, markers, checklists).
 # Ignore only local runtime state and bulky regenerable logs.
-compat/s3-tests/.workdir/
-compat/s3-tests/results/*.log
+fbs-core/compat/s3-tests/.workdir/
+fbs-core/compat/s3-tests/results/*.log

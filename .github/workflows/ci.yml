@@ -1,0 +1,316 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect affected surfaces
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      fbs_core: ${{ steps.scope.outputs.fbs_core }}
+      fbs_web: ${{ steps.scope.outputs.fbs_web }}
+      fbs_cli: ${{ steps.scope.outputs.fbs_cli }}
+      fbs_landing: ${{ steps.scope.outputs.fbs_landing }}
+      docker: ${{ steps.scope.outputs.docker }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Test CI scope classifier
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
+      - name: Select affected jobs
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 .github/scripts/ci_scope.py
+
+  fbs-core-test:
+    name: fbs-core test
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.fbs_core == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fbs-core
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: fbs-core/go.mod
+          cache-dependency-path: fbs-core/go.sum
+          cache: true
+
+      - name: Verify module hygiene
+        run: |
+          go mod tidy -diff
+          go mod verify
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Run vet
+        run: go vet ./...
+
+      - name: Build test-endpoint binary
+        run: go build -tags testendpoints ./cmd/server
+
+  fbs-core-race:
+    name: fbs-core test (race)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.fbs_core == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fbs-core
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: fbs-core/go.mod
+          cache-dependency-path: fbs-core/go.sum
+          cache: true
+
+      - name: Run tests with race detector
+        run: go test -race ./...
+
+  fbs-core-lint:
+    name: fbs-core lint
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.fbs_core == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fbs-core
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: fbs-core/go.mod
+          cache-dependency-path: fbs-core/go.sum
+          cache: true
+
+      - name: Run staticcheck
+        run: |
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags testendpoints ./...
+
+      # deadcode exits 0 even when it finds unreachable functions, so fail on any output.
+      - name: Check for unreachable code
+        run: |
+          unreachable="$(go run golang.org/x/tools/cmd/deadcode@v0.50.0 -test ./...)"
+          if [ -n "$unreachable" ]; then
+            echo "$unreachable"
+            exit 1
+          fi
+
+  fbs-core-proof:
+    name: fbs-core regression proof
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.fbs_core == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: fbs-core
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: fbs-core/go.mod
+          cache-dependency-path: fbs-core/go.sum
+          cache: true
+
+      - name: Prove regression sensitivity
+        shell: bash
+        run: python3 scripts/verify-test-regressions.py | tee regression-sensitivity.log
+
+      - name: Prove compiled-server HTTP behavior
+        shell: bash
+        run: python3 scripts/prove-production-audit.py | tee production-http-proof.json
+
+      - name: Save proof artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-regression-proof
+          path: |
+            fbs-core/regression-sensitivity.log
+            fbs-core/production-http-proof.json
+
+  fbs-web:
+    name: fbs-web check & build
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.fbs_web == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fbs-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Test
+        run: bun run test
+
+      - name: Type check
+        run: bun run check
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Build
+        run: bun run build
+
+  fbs-cli:
+    name: fbs-cli check & test
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.fbs_cli == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fbs-cli
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Run clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+  fbs-landing:
+    name: fbs-landing check & build
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.fbs_landing == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fbs-landing
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check Astro & TypeScript
+        run: bun run check
+
+      - name: Build site
+        run: bun run build
+
+  docker:
+    name: Docker build validation
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docker == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build fbs-core (backend-only) Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: fbs-core
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=fbs-core
+          cache-to: type=gha,mode=max,scope=fbs-core
+
+      - name: Build fbs (full backend + web) Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: fbs
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=fbs
+          cache-to: type=gha,mode=max,scope=fbs
+
+  ci-gate:
+    name: CI Gate
+    if: always()
+    needs:
+      - changes
+      - fbs-core-test
+      - fbs-core-race
+      - fbs-core-lint
+      - fbs-core-proof
+      - fbs-web
+      - fbs-cli
+      - fbs-landing
+      - docker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all selected jobs passed
+        env:
+          RESULTS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["RESULTS_JSON"])
+          bad = {name: info["result"] for name, info in needs.items() if info["result"] not in ("success", "skipped")}
+          if needs["changes"]["result"] != "success":
+              bad["changes"] = needs["changes"]["result"]
+          if bad:
+              print("CI gate failed:", bad, file=sys.stderr)
+              sys.exit(1)
+          print("All required jobs passed or were cleanly skipped.")
+          PY

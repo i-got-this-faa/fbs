@@ -1,0 +1,47 @@
+---
+import PolicyLayout from '../layouts/PolicyLayout.astro';
+
+const sections = [
+  { id: 'report', label: 'Report a vulnerability' },
+  { id: 'what-to-include', label: 'What to include' },
+  { id: 'versions-and-fixes', label: 'Versions and fixes' }
+] as const;
+---
+
+<PolicyLayout
+  title="Security | FBS"
+  description="How to report a security vulnerability in fbs-core privately, what to include, and where fixes are published."
+  heading="Security"
+  updated="November 2026"
+  sections={sections}
+>
+  <section id="report">
+    <h2>Report a vulnerability</h2>
+    <p>
+      Report suspected vulnerabilities privately through <a href="https://github.com/i-got-this-faa/fbs-core/security/advisories/new" target="_blank" rel="noreferrer">GitHub private vulnerability reporting</a> or by emailing <a href="mailto:radheykalra901@gmail.com">radheykalra901@gmail.com</a>.
+    </p>
+    <p>
+      Please keep reports private while they are being investigated. Use public GitHub issues for ordinary bugs and feature requests.
+    </p>
+  </section>
+
+  <section id="what-to-include">
+    <h2>What to include</h2>
+    <ul>
+      <li>The <code>fbs-core</code> version, container image tag or digest, and deployment method.</li>
+      <li>Reproduction steps, the affected S3 or Management endpoint, and the observed impact.</li>
+      <li>Required access level (unauthenticated, member grant, admin Bearer token, or signed public URL).</li>
+      <li>Minimal reproduction payloads and sanitized logs where available.</li>
+    </ul>
+    <p>
+      Use disposable buckets and test credentials. Never send real tokens, private keys, or sensitive user data in a report.
+    </p>
+  </section>
+
+  <section id="versions-and-fixes">
+    <h2>Versions and fixes</h2>
+    <p>
+      Test against the latest release or <code>master</code> where possible. Published fixes and advisories are tracked in <a href="https://github.com/i-got-this-faa/fbs-core/security/advisories" target="_blank" rel="noreferrer">fbs-core security advisories</a>.
+    </p>
+  </section>
+</PolicyLayout>

@@ -5,10 +5,29 @@
 .env.*
 !.env.example
 
+# Non-container monorepo surfaces
+fbs-cli/
+fbs-landing/
+docs/
+plan/
+*.md
+
+# Frontend build/dev caches (source + package.json/bun.lock stay in context for target=fbs)
+fbs-web/node_modules/
+fbs-web/.svelte-kit/
+fbs-web/build/
+fbs-web/.opencode/
+
+# Local runtime & build artifacts
 *.db
 *.db-shm
 *.db-wal
 data/
+fbs-core/data/
+fbs-core/compat/s3-tests/.workdir/
+fbs-core/compat/s3-tests/results/*.log
+server
+fbs-core/server
 
 bin/
 build/
