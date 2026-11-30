@@ -217,9 +217,9 @@ See the [Development guide](https://fbs.faaa.me/docs/development/) for details.
 
 ## Contributing
 
-Bug reports, feature discussions, and pull requests are welcome via [GitHub Issues](https://github.com/i-got-this-faa/fbs/issues). Check the [Development guide](https://fbs.faaa.me/docs/development/) before opening a PR.
+Bug reports, feature discussions, and pull requests are welcome via [GitHub Issues](https://github.com/i-got-this-faa/fbs/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Development guide](https://fbs.faaa.me/docs/development/) before opening a PR.
 
-Do not report security vulnerabilities in public issues. Use [GitHub Security Advisories](https://github.com/i-got-this-faa/fbs/security/advisories/new) to report security issues privately.
+Do not report security vulnerabilities in public issues. Use [GitHub Security Advisories](https://github.com/i-got-this-faa/fbs/security/advisories/new) as described in [SECURITY.md](SECURITY.md) to report them privately.
 
 ## License
 
