@@ -17,7 +17,7 @@ func TestReconcilePurgesTmp(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	tmpFile := filepath.Join(eng.tmpDir, "stale.tmp")
+	tmpFile := filepath.Join(eng.dataDir, tempDirectory, "stale.tmp")
 	if err := os.WriteFile(tmpFile, []byte("stale"), 0o644); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
@@ -59,15 +59,8 @@ func TestReconcileRemovesOrphansAndKeepsKnownFiles(t *testing.T) {
 		t.Fatalf("Reconcile() error = %v", err)
 	}
 
-	keptFullPath, err := eng.resolveStoragePath(keptPath)
-	if err != nil {
-		t.Fatalf("resolveStoragePath kept error = %v", err)
-	}
-	orphanFullPath, err := eng.resolveStoragePath(orphanPath)
-	if err != nil {
-		t.Fatalf("resolveStoragePath orphan error = %v", err)
-	}
-
+	keptFullPath := filepath.Join(eng.dataDir, keptPath)
+	orphanFullPath := filepath.Join(eng.dataDir, orphanPath)
 	if _, err := os.Stat(keptFullPath); err != nil {
 		t.Fatalf("kept file stat error = %v", err)
 	}
@@ -103,7 +96,7 @@ func TestReconcileMultipartTmpPreservesActiveUploads(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	activeDir := filepath.Join(eng.tmpDir, "multipart", "active-upload")
+	activeDir := filepath.Join(eng.dataDir, multipartDirectory, "active-upload")
 	if err := os.MkdirAll(activeDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll active error = %v", err)
 	}
@@ -131,7 +124,7 @@ func TestReconcileMultipartTmpDeletesOrphans(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	orphanDir := filepath.Join(eng.tmpDir, "multipart", "orphan-upload")
+	orphanDir := filepath.Join(eng.dataDir, multipartDirectory, "orphan-upload")
 	if err := os.MkdirAll(orphanDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll orphan error = %v", err)
 	}
@@ -160,7 +153,7 @@ func TestReconcileMultipartTmpIgnoresMissingMultipartDir(t *testing.T) {
 	}
 
 	// Remove .tmp/multipart entirely.
-	if err := os.RemoveAll(filepath.Join(eng.tmpDir, "multipart")); err != nil {
+	if err := os.RemoveAll(filepath.Join(eng.dataDir, multipartDirectory)); err != nil {
 		t.Fatalf("RemoveAll error = %v", err)
 	}
 

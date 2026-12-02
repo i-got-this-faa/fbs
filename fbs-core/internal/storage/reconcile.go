@@ -13,11 +13,17 @@ func (e *engine) Reconcile(ctx context.Context, knownObjects func(bucketName str
 		return err
 	}
 
-	if err := e.purgeTmp(ctx); err != nil {
+	root, err := os.OpenRoot(e.dataDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	if err := purgeTmp(ctx, root); err != nil {
 		return err
 	}
 
-	entries, err := os.ReadDir(e.dataDir)
+	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return err
 	}
@@ -26,7 +32,7 @@ func (e *engine) Reconcile(ctx context.Context, knownObjects func(bucketName str
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !entry.IsDir() || entry.Name() == ".tmp" {
+		if !entry.IsDir() || entry.Name() == tempDirectory {
 			continue
 		}
 
@@ -41,8 +47,7 @@ func (e *engine) Reconcile(ctx context.Context, knownObjects func(bucketName str
 			knownSet[normalizeKnownObjectPath(bucketName, storagePath)] = struct{}{}
 		}
 
-		bucketRoot := filepath.Join(e.dataDir, bucketName)
-		if err := filepath.WalkDir(bucketRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if err := fs.WalkDir(root.FS(), bucketName, func(path string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
 			}
@@ -53,16 +58,12 @@ func (e *engine) Reconcile(ctx context.Context, knownObjects func(bucketName str
 				return nil
 			}
 
-			relPath, err := filepath.Rel(e.dataDir, path)
-			if err != nil {
-				return err
-			}
-			relPath = filepath.Clean(relPath)
+			relPath := filepath.FromSlash(path)
 			if _, ok := knownSet[relPath]; ok {
 				return nil
 			}
 
-			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			if err := root.Remove(relPath); err != nil && !os.IsNotExist(err) {
 				return err
 			}
 			return nil
@@ -70,31 +71,38 @@ func (e *engine) Reconcile(ctx context.Context, knownObjects func(bucketName str
 			return err
 		}
 
-		e.pruneEmptyDirs(bucketRoot)
+		pruneEmptyDirs(root, bucketName)
 	}
 
 	return nil
 }
 
-func (e *engine) purgeTmp(ctx context.Context) error {
-	return filepath.WalkDir(e.tmpDir, func(path string, d fs.DirEntry, walkErr error) error {
+func purgeTmp(ctx context.Context, root *os.Root) error {
+	info, err := root.Lstat(tempDirectory)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return nil
+	}
+	return fs.WalkDir(root.FS(), tempDirectory, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if path == e.tmpDir {
+		if path == tempDirectory {
 			return nil
 		}
 		// Preserve active multipart upload directories.
 		if d.IsDir() {
-			if path == filepath.Join(e.tmpDir, "multipart") {
+			if path == multipartDirectory {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if err := root.Remove(filepath.FromSlash(path)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 		return nil
@@ -119,8 +127,12 @@ func (e *engine) ReconcileMultipartTmp(ctx context.Context, knownUploadIDs func(
 		return err
 	}
 
-	multipartDir := filepath.Join(e.tmpDir, "multipart")
-	entries, err := os.ReadDir(multipartDir)
+	root, err := os.OpenRoot(e.dataDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), multipartDirectory)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -138,8 +150,8 @@ func (e *engine) ReconcileMultipartTmp(ctx context.Context, knownUploadIDs func(
 		if _, ok := known[entry.Name()]; ok {
 			continue
 		}
-		orphanDir := filepath.Join(multipartDir, entry.Name())
-		if err := os.RemoveAll(orphanDir); err != nil {
+		orphanDir := filepath.Join(multipartDirectory, entry.Name())
+		if err := root.RemoveAll(orphanDir); err != nil {
 			return err
 		}
 	}
@@ -147,9 +159,9 @@ func (e *engine) ReconcileMultipartTmp(ctx context.Context, knownUploadIDs func(
 	return nil
 }
 
-func (e *engine) pruneEmptyDirs(root string) {
+func pruneEmptyDirs(root *os.Root, bucketName string) {
 	var dirs []string
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	_ = fs.WalkDir(root.FS(), bucketName, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -160,9 +172,9 @@ func (e *engine) pruneEmptyDirs(root string) {
 	})
 
 	for _, dir := range slices.Backward(dirs) {
-		if dir == root {
+		if dir == bucketName {
 			continue
 		}
-		_ = os.Remove(dir)
+		_ = root.Remove(filepath.FromSlash(dir))
 	}
 }

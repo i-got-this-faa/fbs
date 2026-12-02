@@ -51,29 +51,17 @@ func (e *engine) StoragePath(bucketName, key string) string {
 	return filepath.Join(bucketName, filepath.Clean(key))
 }
 
-func (e *engine) resolveKeyPath(bucketName, key string) (storagePath string, fullPath string, err error) {
-	bucketName = strings.TrimSpace(bucketName)
-
-	if bucketName == "" {
-		return "", "", ErrInvalidKey
+func validateObjectPath(bucketName, key string) error {
+	if strings.TrimSpace(bucketName) == "" || bucketName == "." || bucketName == tempDirectory {
+		return ErrInvalidKey
 	}
-
-	if err := ValidateKey(key); err != nil {
-		return "", "", err
+	if !filepath.IsLocal(bucketName) || strings.ContainsAny(bucketName, "/\\") {
+		return ErrPathTraversal
 	}
-
-	storagePath = e.StoragePath(bucketName, key)
-	fullPath = filepath.Clean(filepath.Join(e.dataDir, storagePath))
-
-	if !isWithinBase(e.dataDir, fullPath) {
-		return "", "", ErrPathTraversal
-	}
-
-	return storagePath, fullPath, nil
-
+	return ValidateKey(key)
 }
 
-func (e *engine) resolveStoragePath(storagePath string) (string, error) {
+func normalizeStoragePath(storagePath string) (string, error) {
 	if strings.TrimSpace(storagePath) == "" {
 		return "", ErrInvalidKey
 	}
@@ -81,37 +69,14 @@ func (e *engine) resolveStoragePath(storagePath string) (string, error) {
 		return "", ErrInvalidKey
 	}
 	cleaned := filepath.Clean(storagePath)
-	fullPath := filepath.Clean(filepath.Join(e.dataDir, cleaned))
-	if !isWithinBase(e.dataDir, fullPath) {
+	if cleaned == "." || !filepath.IsLocal(cleaned) {
 		return "", ErrPathTraversal
 	}
-	return fullPath, nil
-}
-
-func isWithinBase(base, target string) bool {
-	absBase, err := filepath.Abs(base)
-	if err != nil {
-		return false
-	}
-	absTarget, err := filepath.Abs(target)
-	if err != nil {
-		return false
-	}
-	rel, err := filepath.Rel(absBase, absTarget)
-	if err != nil {
-		return false
-	}
-	if rel == ".." {
-		return false
-	}
-	if strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return false
-	}
-	return true
+	return cleaned, nil
 }
 
 func validateUploadID(uploadID string) error {
-	if strings.TrimSpace(uploadID) == "" {
+	if strings.TrimSpace(uploadID) == "" || uploadID == "." {
 		return ErrInvalidKey
 	}
 	if strings.ContainsAny(uploadID, "/\\") {

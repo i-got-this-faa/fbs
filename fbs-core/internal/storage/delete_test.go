@@ -19,10 +19,7 @@ func TestDeleteExisting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Write() error = %v", err)
 	}
-	fullPath, err := eng.resolveStoragePath(storagePath)
-	if err != nil {
-		t.Fatalf("resolveStoragePath() error = %v", err)
-	}
+	fullPath := filepath.Join(eng.dataDir, storagePath)
 	if err := eng.Delete(context.Background(), storagePath); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
@@ -57,10 +54,7 @@ func TestDeletePrunesEmptyParents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Write() error = %v", err)
 	}
-	fullPath, err := eng.resolveStoragePath(storagePath)
-	if err != nil {
-		t.Fatalf("resolveStoragePath() error = %v", err)
-	}
+	fullPath := filepath.Join(eng.dataDir, storagePath)
 	bucketRoot := filepath.Join(eng.dataDir, "docs")
 	dirA := filepath.Join(bucketRoot, "a")
 	dirB := filepath.Join(dirA, "b")
