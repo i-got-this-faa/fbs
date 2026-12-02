@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getConnectionContext } from '$lib/stores/connection.svelte';
-	import { getServerContext } from '$lib/stores/server.svelte';
+	import { getServerContext } from '$lib/stores/server-status.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';

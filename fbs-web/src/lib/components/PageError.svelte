@@ -4,13 +4,15 @@
 
 	const { error }: { error: unknown } = $props();
 
-	function parseAppError(value: unknown): App.Error {
+	type ErrorDetails = Pick<App.Error, 'message' | 'kind' | 'timestamp'>;
+
+	function parseAppError(value: unknown): ErrorDetails {
 		if (isHttpError(value)) {
 			return parseAppError(value.body);
 		}
 
 		if (value && typeof value === 'object' && 'message' in value) {
-			const record = value as Partial<App.Error>;
+			const record = value as Partial<ErrorDetails>;
 			if (typeof record.message === 'string' && record.message.trim().length > 0) {
 				return {
 					message: record.message,
