@@ -56,10 +56,7 @@ func TestWriteCreatesIntermediateDirectories(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Write() error = %v", err)
 	}
-	fullPath, err := eng.resolveStoragePath(storagePath)
-	if err != nil {
-		t.Fatalf("resolveStoragePath() error = %v", err)
-	}
+	fullPath := filepath.Join(eng.dataDir, storagePath)
 	if _, err := os.Stat(fullPath); err != nil {
 		t.Fatalf("stored file stat error = %v", err)
 	}
@@ -95,7 +92,7 @@ func TestAtomicWriteFailureCleansTempFile(t *testing.T) {
 		t.Fatal("Write() error = nil, want failure")
 	}
 
-	entries, err := os.ReadDir(eng.tmpDir)
+	entries, err := os.ReadDir(filepath.Join(eng.dataDir, tempDirectory))
 	if err != nil {
 		t.Fatalf("ReadDir(tmpDir) error = %v", err)
 	}
@@ -205,12 +202,16 @@ func (r *failingReader) Read(p []byte) (int, error) {
 func TestWriteDurablyFailureLeavesNoFiles(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	tempPath := filepath.Join(dir, "object.tmp")
-	finalPath := filepath.Join(dir, "nested", "object")
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	tempPath := "object.tmp"
+	finalPath := filepath.Join("nested", "object")
 	fillErr := errors.New("client disconnected")
 
-	_, err := writeDurably(tempPath, finalPath, func(w io.Writer) (int64, error) {
+	_, err = writeDurably(root, tempPath, finalPath, func(w io.Writer) (int64, error) {
 		if _, err := io.WriteString(w, "partial"); err != nil {
 			return 0, err
 		}
@@ -220,22 +221,33 @@ func TestWriteDurablyFailureLeavesNoFiles(t *testing.T) {
 		t.Fatalf("err = %v, want %v", err, fillErr)
 	}
 	for _, path := range []string{tempPath, finalPath} {
-		if _, statErr := os.Stat(path); !errors.Is(statErr, fs.ErrNotExist) {
+		if _, statErr := root.Stat(path); !errors.Is(statErr, fs.ErrNotExist) {
 			t.Fatalf("%s exists after a failed write (stat err = %v)", path, statErr)
 		}
 	}
 
-	written, err := writeDurably(tempPath, finalPath, func(w io.Writer) (int64, error) {
+	written, err := writeDurably(root, tempPath, finalPath, func(w io.Writer) (int64, error) {
 		n, err := io.WriteString(w, "complete")
 		return int64(n), err
 	})
 	if err != nil || written != 8 {
 		t.Fatalf("successful write = %d, %v", written, err)
 	}
-	if data, _ := os.ReadFile(finalPath); string(data) != "complete" {
+	if data, _ := root.ReadFile(finalPath); string(data) != "complete" {
 		t.Fatalf("final contents = %q", data)
 	}
-	if _, statErr := os.Stat(tempPath); !errors.Is(statErr, fs.ErrNotExist) {
+	if _, statErr := root.Stat(tempPath); !errors.Is(statErr, fs.ErrNotExist) {
 		t.Fatalf("temp file left after a successful write (stat err = %v)", statErr)
+	}
+}
+
+func TestNewRejectsTemporaryDirectoryOutsideStorage(t *testing.T) {
+	t.Parallel()
+	dataDir := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(dataDir, tempDirectory)); err != nil {
+		t.Skipf("creating a symlink: %v", err)
+	}
+	if _, err := New(dataDir); err == nil {
+		t.Fatal("New accepted a temporary directory outside the storage root")
 	}
 }

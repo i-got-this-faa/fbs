@@ -18,17 +18,18 @@ func (e *engine) Write(ctx context.Context, bucketName, key string, r io.Reader)
 	// Validate bucket/key but do not use the key-derived path. Write to a
 	// unique UUID path so metadata commit is the commit point, and overwrites
 	// never replace the old backing file before metadata is committed.
-	if _, _, err := e.resolveKeyPath(bucketName, key); err != nil {
+	if err := validateObjectPath(bucketName, key); err != nil {
 		return "", 0, err
 	}
-	storagePath = filepath.Join(bucketName, uuid.New().String())
-	fullPath := filepath.Clean(filepath.Join(e.dataDir, storagePath))
-	if !isWithinBase(e.dataDir, fullPath) {
-		return "", 0, ErrPathTraversal
+	root, err := os.OpenRoot(e.dataDir)
+	if err != nil {
+		return "", 0, err
 	}
+	defer root.Close()
 
-	tempPath := filepath.Join(e.tmpDir, uuid.New().String()+".tmp")
-	written, err := writeDurably(tempPath, fullPath, func(w io.Writer) (int64, error) {
+	storagePath = filepath.Join(bucketName, uuid.New().String())
+	tempPath := filepath.Join(tempDirectory, uuid.New().String()+".tmp")
+	written, err := writeDurably(root, tempPath, storagePath, func(w io.Writer) (int64, error) {
 		return copyWithContext(ctx, w, r)
 	})
 	if err != nil {
@@ -48,8 +49,13 @@ func (e *engine) WritePart(ctx context.Context, uploadID string, partNumber int,
 		return "", 0, err
 	}
 
-	partDir := filepath.Join(e.tmpDir, "multipart", uploadID)
-	if err := os.MkdirAll(partDir, 0o755); err != nil {
+	root, err := os.OpenRoot(e.dataDir)
+	if err != nil {
+		return "", 0, err
+	}
+	defer root.Close()
+	partDir := filepath.Join(multipartDirectory, uploadID)
+	if err := root.MkdirAll(partDir, 0o755); err != nil {
 		return "", 0, fmt.Errorf("create multipart part directory: %w", err)
 	}
 
@@ -60,13 +66,13 @@ func (e *engine) WritePart(ctx context.Context, uploadID string, partNumber int,
 	// re-upload does not overwrite a previously valid part before metadata is
 	// committed. Old parts are cleaned up when the upload is completed or aborted.
 	partPath := filepath.Join(partDir, tempName)
-	written, err := writeDurably(partPath, partPath, func(w io.Writer) (int64, error) {
+	written, err := writeDurably(root, partPath, partPath, func(w io.Writer) (int64, error) {
 		return copyWithContext(ctx, w, r)
 	})
 	if err != nil {
 		return "", 0, err
 	}
-	return filepath.Join(".tmp", "multipart", uploadID, tempName), written, nil
+	return partPath, written, nil
 }
 
 func (e *engine) AssembleParts(ctx context.Context, bucketName, key string, partPaths []string) (storagePath string, size int64, err error) {
@@ -76,24 +82,23 @@ func (e *engine) AssembleParts(ctx context.Context, bucketName, key string, part
 	default:
 	}
 
-	if err := ValidateKey(key); err != nil {
+	if err := validateObjectPath(bucketName, key); err != nil {
 		return "", 0, err
 	}
+	root, err := os.OpenRoot(e.dataDir)
+	if err != nil {
+		return "", 0, err
+	}
+	defer root.Close()
 
 	// Write the assembled object to a unique path under the bucket directory
 	// so an existing object file is not overwritten before metadata commit.
 	// Using a UUID filename (independent of the key) avoids exceeding filesystem
 	// name limits and prevents races. Metadata is the commit point.
-	objName := uuid.New().String()
-	storagePath = filepath.Join(bucketName, objName)
-	fullPath := filepath.Join(e.dataDir, storagePath)
-	if !isWithinBase(e.dataDir, fullPath) {
-		return "", 0, ErrPathTraversal
-	}
-
-	tempPath := filepath.Join(e.tmpDir, uuid.New().String()+".tmp")
-	totalSize, err := writeDurably(tempPath, fullPath, func(w io.Writer) (int64, error) {
-		return e.copyParts(ctx, w, partPaths)
+	storagePath = filepath.Join(bucketName, uuid.New().String())
+	tempPath := filepath.Join(tempDirectory, uuid.New().String()+".tmp")
+	totalSize, err := writeDurably(root, tempPath, storagePath, func(w io.Writer) (int64, error) {
+		return copyParts(ctx, root, w, partPaths)
 	})
 	if err != nil {
 		return "", 0, err
@@ -102,14 +107,14 @@ func (e *engine) AssembleParts(ctx context.Context, bucketName, key string, part
 }
 
 // copyParts appends each stored part to w in order and returns the byte count.
-func (e *engine) copyParts(ctx context.Context, w io.Writer, partPaths []string) (int64, error) {
+func copyParts(ctx context.Context, root *os.Root, w io.Writer, partPaths []string) (int64, error) {
 	var total int64
 	for _, partPath := range partPaths {
-		partFullPath, err := e.resolveStoragePath(partPath)
+		path, err := normalizeStoragePath(partPath)
 		if err != nil {
 			return total, fmt.Errorf("resolve part path %q: %w", partPath, err)
 		}
-		partFile, err := os.Open(partFullPath)
+		partFile, err := root.Open(path)
 		if err != nil {
 			return total, fmt.Errorf("open part %q: %w", partPath, err)
 		}
@@ -123,12 +128,10 @@ func (e *engine) copyParts(ctx context.Context, w io.Writer, partPaths []string)
 	return total, nil
 }
 
-// writeDurably streams fill into a new file at tempPath, syncs it, and renames
-// it to finalPath, then syncs finalPath's directory so the rename survives a
-// crash. On any failure it removes tempPath and leaves finalPath untouched, so
-// a reader never sees a partial file.
-func writeDurably(tempPath, finalPath string, fill func(io.Writer) (int64, error)) (int64, error) {
-	file, err := os.Create(tempPath)
+// writeDurably syncs a new file before publishing it at finalPath and syncing
+// the parent directory. It removes the new file if the operation fails.
+func writeDurably(root *os.Root, tempPath, finalPath string, fill func(io.Writer) (int64, error)) (int64, error) {
+	file, err := root.OpenFile(tempPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
 	if err != nil {
 		return 0, err
 	}
@@ -140,27 +143,27 @@ func writeDurably(tempPath, finalPath string, fill func(io.Writer) (int64, error
 		err = closeErr
 	}
 	if err == nil {
-		if mkdirErr := os.MkdirAll(filepath.Dir(finalPath), 0o755); mkdirErr != nil {
+		if mkdirErr := root.MkdirAll(filepath.Dir(finalPath), 0o755); mkdirErr != nil {
 			err = fmt.Errorf("create directories for key: %w", mkdirErr)
 		}
 	}
 	if err == nil {
-		err = os.Rename(tempPath, finalPath)
+		err = root.Rename(tempPath, finalPath)
 	}
 	if err != nil {
-		_ = os.Remove(tempPath)
+		_ = root.Remove(tempPath)
 		return 0, err
 	}
-	if err := syncDir(filepath.Dir(finalPath)); err != nil {
-		_ = os.Remove(finalPath)
+	if err := syncDir(root, filepath.Dir(finalPath)); err != nil {
+		_ = root.Remove(finalPath)
 		return 0, fmt.Errorf("sync directory: %w", err)
 	}
 	return written, nil
 }
 
 // syncDir makes directory entry changes (create, rename) in dir durable.
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
+func syncDir(root *os.Root, dir string) error {
+	d, err := root.Open(dir)
 	if err != nil {
 		return err
 	}

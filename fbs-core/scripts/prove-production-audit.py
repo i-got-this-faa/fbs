@@ -87,7 +87,9 @@ def main():
                 if "é/file".encode() not in listing:
                     raise AssertionError("Unicode object missing from delimited listing")
                 expect("second JSON document rejected", request("POST", "/api/management/keys", b'{"display_name":"proof"} {}'), 400)
-                expect("oversized management body rejected", request("POST", "/api/management/keys", b'{"display_name":"' + b"x" * (1 << 20) + b'"}'), 400)
+                # Check rejection from the declared length before sending a body.
+                oversized_headers = {"Content-Length": str((1 << 20) + 1), "Expect": "100-continue"}
+                expect("oversized management body rejected", request("POST", "/api/management/keys", headers=oversized_headers), 400)
                 expect("chunked oversized bucket body rejected", request("PUT", "/oversized-bucket", iter([b" " * 4096, b"<CreateBucketConfiguration/>"])), 400)
                 verify_xml_mutations(request, expect)
                 verify_listing_markers(request, expect)

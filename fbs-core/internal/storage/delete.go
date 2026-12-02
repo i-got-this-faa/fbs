@@ -15,39 +15,34 @@ func (e *engine) Delete(ctx context.Context, storagePath string) error {
 		return ctx.Err()
 	default:
 	}
-	fullPath, err := e.resolveStoragePath(storagePath)
+	path, err := normalizeStoragePath(storagePath)
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(fullPath); err != nil {
+	root, err := os.OpenRoot(e.dataDir)
+	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
-	e.pruneEmptyParents(fullPath)
+	defer root.Close()
+	if err := root.Remove(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	pruneEmptyParents(root, path)
 	return nil
 }
 
-func (e *engine) pruneEmptyParents(fullPath string) {
-	rel, err := filepath.Rel(e.dataDir, fullPath)
-	if err != nil {
-		return
-	}
-	bucketName := firstPathElement(rel)
-	if bucketName == "" || bucketName == "." {
-		return
-	}
-	bucketRoot := filepath.Join(e.dataDir, bucketName)
-	currentDir := filepath.Dir(fullPath)
-	for {
-		if currentDir == e.dataDir || currentDir == bucketRoot {
+func pruneEmptyParents(root *os.Root, path string) {
+	bucketRoot := firstPathElement(path)
+	for dir := filepath.Dir(path); dir != "." && dir != bucketRoot; dir = filepath.Dir(dir) {
+		if err := root.Remove(dir); err != nil {
 			return
 		}
-		if err := os.Remove(currentDir); err != nil {
-			return
-		}
-		currentDir = filepath.Dir(currentDir)
 	}
 }
 func (e *engine) DeleteUploadParts(ctx context.Context, uploadID string) error {
@@ -61,8 +56,16 @@ func (e *engine) DeleteUploadParts(ctx context.Context, uploadID string) error {
 		return err
 	}
 
-	partDir := filepath.Join(e.tmpDir, "multipart", uploadID)
-	if err := os.RemoveAll(partDir); err != nil {
+	root, err := os.OpenRoot(e.dataDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	defer root.Close()
+	partDir := filepath.Join(multipartDirectory, uploadID)
+	if err := root.RemoveAll(partDir); err != nil {
 		return fmt.Errorf("remove upload parts directory: %w", err)
 	}
 	return nil

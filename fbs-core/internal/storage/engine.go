@@ -8,7 +8,11 @@ import (
 	"strings"
 )
 
-const defaultDataDir = "./data"
+const (
+	defaultDataDir     = "./data"
+	tempDirectory      = ".tmp"
+	multipartDirectory = tempDirectory + "/multipart"
+)
 
 type DiskEngine interface {
 	Write(ctx context.Context, bucketName, key string, r io.Reader) (storagePath string, size int64, err error)
@@ -26,7 +30,6 @@ type DiskEngine interface {
 }
 type engine struct {
 	dataDir string
-	tmpDir  string
 }
 
 func New(dataDir string) (*engine, error) {
@@ -41,12 +44,13 @@ func New(dataDir string) (*engine, error) {
 	if err := os.MkdirAll(absDataDir, 0o755); err != nil {
 		return nil, err
 	}
-	tmpDir := filepath.Join(absDataDir, ".tmp")
-	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+	root, err := os.OpenRoot(absDataDir)
+	if err != nil {
 		return nil, err
 	}
-	return &engine{
-		dataDir: absDataDir,
-		tmpDir:  tmpDir,
-	}, nil
+	defer root.Close()
+	if err := root.MkdirAll(tempDirectory, 0o755); err != nil {
+		return nil, err
+	}
+	return &engine{dataDir: absDataDir}, nil
 }

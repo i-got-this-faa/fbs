@@ -247,6 +247,9 @@ jobs:
       - name: Check Astro & TypeScript
         run: bun run check
 
+      - name: Test documentation rendering
+        run: bun test
+
       - name: Build site
         run: bun run build
 

@@ -63,56 +63,22 @@ func TestStoragePath(t *testing.T) {
 		t.Fatalf("StoragePath() = %q, want %q", got, want)
 	}
 }
-func TestResolveKeyPath(t *testing.T) {
+func TestValidateObjectPath(t *testing.T) {
 	t.Parallel()
-	eng, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
+	if err := validateObjectPath("docs", "a/b.txt"); err != nil {
+		t.Fatalf("validateObjectPath() error = %v", err)
 	}
-	storagePath, fullPath, err := eng.resolveKeyPath("docs", "a/b.txt")
-	if err != nil {
-		t.Fatalf("resolveKeyPath() error = %v", err)
-	}
-	wantStoragePath := filepath.Join("docs", "a", "b.txt")
-	if storagePath != wantStoragePath {
-		t.Fatalf("storagePath = %q, want %q", storagePath, wantStoragePath)
-	}
-	wantFullPath := filepath.Join(eng.dataDir, wantStoragePath)
-	if fullPath != wantFullPath {
-		t.Fatalf("fullPath = %q, want %q", fullPath, wantFullPath)
+	for _, bucket := range []string{"", ".", tempDirectory} {
+		if err := validateObjectPath(bucket, "file.txt"); !errors.Is(err, ErrInvalidKey) {
+			t.Errorf("validateObjectPath(%q) error = %v, want %v", bucket, err, ErrInvalidKey)
+		}
 	}
 }
-func TestResolveKeyPath_RejectsEmptyBucket(t *testing.T) {
+
+func TestNormalizeStoragePathRejectsEscape(t *testing.T) {
 	t.Parallel()
-	eng, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	_, _, err = eng.resolveKeyPath("", "file.txt")
-	if !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("resolveKeyPath() error = %v, want %v", err, ErrInvalidKey)
-	}
-}
-func TestResolveStoragePath_RejectsEscape(t *testing.T) {
-	t.Parallel()
-	eng, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	_, err = eng.resolveStoragePath(filepath.Join("..", "outside.txt"))
+	_, err := normalizeStoragePath(filepath.Join("..", "outside.txt"))
 	if !errors.Is(err, ErrPathTraversal) {
-		t.Fatalf("resolveStoragePath() error = %v, want %v", err, ErrPathTraversal)
-	}
-}
-func TestIsWithinBase(t *testing.T) {
-	t.Parallel()
-	base := t.TempDir()
-	targetInside := filepath.Join(base, "docs", "a.txt")
-	targetOutside := filepath.Join(filepath.Dir(base), "outside.txt")
-	if !isWithinBase(base, targetInside) {
-		t.Fatalf("isWithinBase() = false, want true for inside path")
-	}
-	if isWithinBase(base, targetOutside) {
-		t.Fatalf("isWithinBase() = true, want false for outside path")
+		t.Fatalf("normalizeStoragePath() error = %v, want %v", err, ErrPathTraversal)
 	}
 }
