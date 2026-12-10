@@ -212,7 +212,7 @@ func (h *ObjectHandlers) openCopySource(w http.ResponseWriter, r *http.Request, 
 		return nil, nil, false
 	}
 
-	sourceFile, err := h.Storage.Open(r.Context(), sourceObject.StoragePath)
+	sourceFile, err := h.openStoredObject(r.Context(), sourceObject)
 	if err != nil {
 		h.logError("open source object for copy part", err, source.bucketName, source.key, sourceObject.StoragePath)
 		if errors.Is(err, storage.ErrNotFound) {

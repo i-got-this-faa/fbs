@@ -28,6 +28,9 @@ func newRouter(cfg config.Config, logger *slog.Logger, app *app) http.Handler {
 			managementRoutes.Use(auth.RequireAuthentication(app.authChain, managementAuthError))
 			// Grant routes: authenticated admin or bucket owner (enforced in handlers).
 			management.RegisterGrantRoutes(managementRoutes, app.management)
+			if app.driveTransfers != nil {
+				app.driveTransfers.RegisterRoutes(managementRoutes)
+			}
 			managementRoutes.Group(func(adminRoutes chi.Router) {
 				adminRoutes.Use(auth.RequireRole(iam.RoleAdmin, managementAuthError))
 				management.RegisterAdminRoutes(adminRoutes, app.management)

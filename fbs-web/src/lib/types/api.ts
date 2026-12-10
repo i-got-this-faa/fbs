@@ -19,6 +19,7 @@ export interface StorageObject {
 	contentType: string;
 	createdAt: string;
 	updatedAt: string;
+	storageProvider?: 'google_drive';
 }
 
 /** Paginated object listing result, mirrors ListObjectsV2 semantics */
@@ -319,6 +320,7 @@ export interface FbsClient {
 	listObjects(bucket: string, opts?: ListObjectsOptions): Promise<ObjectListing>;
 	deleteObject(bucket: string, key: string): Promise<void>;
 	getObjectUrl(bucket: string, key: string): string;
+	getDriveDownloadUrl(bucket: string, key: string): Promise<string>;
 	createPublicObjectUrl(
 		bucket: string,
 		key: string,

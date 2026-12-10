@@ -1,0 +1,117 @@
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import { FbsApiClient } from '../src/lib/services/api-client';
+import { readDriveDownload, readDriveUpload } from '../src/lib/services/drive-transfer';
+
+const fbs = 'https://fbs.test';
+const drive = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=id';
+const session = { upload_id: 'reserved-id', upload_url: drive };
+let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, 'fetch'>>;
+
+beforeEach(() => {
+	fetchSpy = spyOn(globalThis, 'fetch');
+});
+afterEach(() => {
+	fetchSpy.mockRestore();
+});
+
+function mockFetch(implementation: (...args: Parameters<typeof fetch>) => Promise<Response>) {
+	fetchSpy.mockImplementation(Object.assign(implementation, { preconnect: Bun.fetch.preconnect }));
+}
+
+test('resumes at the acknowledged offset and retries completion without uploading bytes to FBS', async () => {
+	const size = 8 * 1024 * 1024 + 2;
+	const requests: Request[] = [];
+	let finalizations = 0;
+	mockFetch(async (input, init) => {
+		const request = new Request(input, init);
+		requests.push(request);
+		switch (request.url) {
+			case `${fbs}/api/management/drive/uploads`:
+				expect(await request.clone().json()).toEqual({
+					bucket: 'media',
+					key: 'a/movie.mp4',
+					size,
+					content_type: 'video/mp4'
+				});
+				return Response.json(session);
+			case drive:
+				expect(init?.credentials).toBe('omit');
+				expect(request.headers.has('Authorization')).toBe(false);
+				switch (request.headers.get('Content-Range')) {
+					case `bytes 0-${size - 3}/${size}`:
+						throw new TypeError('Response lost');
+					case `bytes */${size}`:
+						return new Response(null, { status: 308, headers: { Range: `bytes=0-${size - 4}` } });
+					case `bytes ${size - 3}-${size - 1}/${size}`:
+						expect((await request.clone().arrayBuffer()).byteLength).toBe(3);
+						return Response.json({}, { status: 201 });
+				}
+				break;
+			case `${fbs}/api/management/drive/uploads/${session.upload_id}/complete`:
+				expect(await request.clone().json()).toEqual({});
+				return new Response(null, { status: ++finalizations === 1 ? 502 : 204 });
+		}
+		throw new Error(`Unexpected request: ${request.url}`);
+	});
+	const client = new FbsApiClient(fbs, 'fbs-token');
+	await client.uploadObject(
+		{
+			bucket: 'media',
+			key: 'a/movie.mp4',
+			contentType: 'video/mp4',
+			body: new Blob([new Uint8Array(size)])
+		},
+		{ onCompletionError: async () => 'retry' }
+	);
+	expect(finalizations).toBe(2);
+	expect(
+		requests.filter((request) => request.url.startsWith(fbs)).map((request) => request.method)
+	).toEqual(['POST', 'POST', 'POST']);
+	expect(requests.filter((request) => request.url === drive)).toHaveLength(3);
+});
+
+test('falls back to S3 only when Drive is disabled or the bucket uses local storage', async () => {
+	const client = new FbsApiClient(fbs, 'fbs-token');
+	const request = { bucket: 'media', key: 'a.txt', body: 'text' };
+	for (const status of [404, 204, 409, 502]) {
+		const storage: string[] = [];
+		mockFetch(async (input, init) => {
+			const request = new Request(input, init);
+			if (request.method === 'POST') return new Response(null, { status });
+			storage.push(await request.text());
+			return new Response(null, { status: 200 });
+		});
+		if (status === 404 || status === 204) {
+			await client.uploadObject(request);
+			expect(storage).toEqual(['text']);
+		} else {
+			await expect(client.uploadObject(request)).rejects.toThrow(`HTTP ${status}`);
+			expect(storage).toEqual([]);
+		}
+	}
+});
+
+test('accepts only HTTPS Drive links and keeps authorized downloads off FBS', async () => {
+	for (const url of [
+		'javascript:alert(1)',
+		'https://www.googleapis.com.attacker.test/',
+		'http://drive.google.com/uc'
+	]) {
+		expect(() => readDriveDownload({ download_url: url })).toThrow('Invalid');
+	}
+	expect(() =>
+		readDriveUpload({
+			...session,
+			upload_url: drive.replace('www.googleapis.com', 'upload.invalid')
+		})
+	).toThrow('Invalid');
+	const downloadURL = 'https://drive.usercontent.google.com/download?id=file-id';
+	mockFetch(async (input, init) => {
+		const request = new Request(input, init);
+		expect(request.url).toBe(`${fbs}/api/management/drive/download?bucket=media&key=some%2Ffile`);
+		expect(request.headers.get('Authorization')).toBe('Bearer fbs-token');
+		return Response.json({ download_url: downloadURL });
+	});
+	const client = new FbsApiClient(fbs, 'fbs-token');
+	expect(await client.getDriveDownloadUrl('media', 'some/file')).toBe(downloadURL);
+});

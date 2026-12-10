@@ -37,6 +37,7 @@ type ObjectHandlers struct {
 	WriteTimeout     time.Duration // zero leaves the server's write deadline unchanged
 	PublicReadSigner *publicread.Signer
 	ShareLinks       metadata.ShareLinkRepository
+	Drive            driveObjectReader
 	MinPartSize      int64 // zero means default 5 MiB
 
 	uploadLocksMu sync.Mutex

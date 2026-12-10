@@ -57,6 +57,15 @@ type Config struct {
 	ShutdownTimeout          time.Duration
 	MultipartTTL             time.Duration
 	MultipartCleanupInterval time.Duration
+	GoogleDrive              GoogleDrive
+}
+
+type GoogleDrive struct {
+	Bucket       string
+	FolderID     string
+	ClientID     string
+	ClientSecret string
+	RefreshToken string
 }
 
 func Default() Config {
@@ -184,6 +193,13 @@ func Load() (Config, error) {
 		ShutdownTimeout:          shutdownTimeout,
 		MultipartTTL:             multipartTTL,
 		MultipartCleanupInterval: multipartCleanupInterval,
+		GoogleDrive: GoogleDrive{
+			Bucket:       strings.TrimSpace(os.Getenv("FBS_GOOGLE_DRIVE_BUCKET")),
+			FolderID:     strings.TrimSpace(os.Getenv("FBS_GOOGLE_DRIVE_FOLDER_ID")),
+			ClientID:     strings.TrimSpace(os.Getenv("FBS_GOOGLE_DRIVE_CLIENT_ID")),
+			ClientSecret: strings.TrimSpace(os.Getenv("FBS_GOOGLE_DRIVE_CLIENT_SECRET")),
+			RefreshToken: strings.TrimSpace(os.Getenv("FBS_GOOGLE_DRIVE_REFRESH_TOKEN")),
+		},
 	}
 
 	if err := cfg.Validate(); err != nil {

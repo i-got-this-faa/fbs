@@ -1,0 +1,134 @@
+package gdrive
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"strings"
+)
+
+// Open checks the indexed object before returning a seekable stream. Only
+// actual reads open a media request, and seeking never stages the file locally.
+func (c *Client) Open(ctx context.Context, id string, size int64, md5 string) (io.ReadSeekCloser, error) {
+	file, err := c.GetFile(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if file.Size != size || !strings.EqualFold(file.MD5, md5) {
+		return nil, errors.New("stored Google Drive file differs from the indexed object")
+	}
+	return &mediaStream{ctx: ctx, client: c, id: id, size: size}, nil
+}
+
+type mediaStream struct {
+	ctx      context.Context
+	client   *Client
+	id       string
+	size     int64
+	position int64
+	body     io.ReadCloser
+	closed   bool
+}
+
+func (s *mediaStream) Read(buffer []byte) (int, error) {
+	if s.closed {
+		return 0, io.ErrClosedPipe
+	}
+	if len(buffer) == 0 {
+		return 0, nil
+	}
+	if s.position >= s.size {
+		return 0, io.EOF
+	}
+	if s.body == nil {
+		body, err := s.openRange()
+		if err != nil {
+			return 0, err
+		}
+		s.body = body
+	}
+	if left := s.size - s.position; int64(len(buffer)) > left {
+		buffer = buffer[:left]
+	}
+	n, err := s.body.Read(buffer)
+	s.position += int64(n)
+	if err == io.EOF && s.position < s.size {
+		return n, io.ErrUnexpectedEOF
+	}
+	return n, err
+}
+
+func (s *mediaStream) Seek(offset int64, whence int) (int64, error) {
+	if s.closed {
+		return 0, io.ErrClosedPipe
+	}
+	var base int64
+	switch whence {
+	case io.SeekStart:
+	case io.SeekCurrent:
+		base = s.position
+	case io.SeekEnd:
+		base = s.size
+	default:
+		return 0, errors.New("invalid Google Drive seek origin")
+	}
+	if offset < -base || offset > math.MaxInt64-base {
+		return 0, errors.New("invalid Google Drive seek position")
+	}
+	position := base + offset
+	if position != s.position {
+		if err := s.closeBody(); err != nil {
+			return 0, err
+		}
+		s.position = position
+	}
+	return s.position, nil
+}
+
+func (s *mediaStream) Close() error {
+	s.closed = true
+	return s.closeBody()
+}
+
+func (s *mediaStream) closeBody() error {
+	if s.body == nil {
+		return nil
+	}
+	body := s.body
+	s.body = nil
+	return body.Close()
+}
+
+func (s *mediaStream) openRange() (io.ReadCloser, error) {
+	uri := driveAPI + "/" + s.id + "?alt=media&supportsAllDrives=true"
+	req, err := s.client.driveRequest(s.ctx, http.MethodGet, uri, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	wantStatus := http.StatusOK
+	if s.position != 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", s.position))
+		wantStatus = http.StatusPartialContent
+	}
+	res, err := s.client.do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != wantStatus {
+		res.Body.Close()
+		return nil, statusError(res.StatusCode)
+	}
+	if s.position != 0 && res.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", s.position, s.size-1, s.size) {
+		res.Body.Close()
+		return nil, errors.New("unexpected media range from Google Drive")
+	}
+	if res.ContentLength >= 0 && res.ContentLength != s.size-s.position {
+		res.Body.Close()
+		return nil, errors.New("unexpected media length from Google Drive")
+	}
+	return res.Body, nil
+}

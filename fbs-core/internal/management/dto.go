@@ -1,6 +1,8 @@
 package management
 
 import (
+	"strings"
+
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
@@ -41,12 +43,13 @@ type listObjectsResponse struct {
 }
 
 type objectSummaryResponse struct {
-	Key         string `json:"key"`
-	Size        int64  `json:"size"`
-	ETag        string `json:"etag"`
-	ContentType string `json:"content_type"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	Key             string `json:"key"`
+	Size            int64  `json:"size"`
+	ETag            string `json:"etag"`
+	ContentType     string `json:"content_type"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
+	StorageProvider string `json:"storage_provider,omitempty"`
 }
 
 type objectDetailResponse struct {
@@ -65,13 +68,14 @@ type publicObjectURLResponse struct {
 }
 
 type objectDetail struct {
-	Key         string `json:"key"`
-	Bucket      string `json:"bucket"`
-	Size        int64  `json:"size"`
-	ETag        string `json:"etag"`
-	ContentType string `json:"content_type"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	Key             string `json:"key"`
+	Bucket          string `json:"bucket"`
+	Size            int64  `json:"size"`
+	ETag            string `json:"etag"`
+	ContentType     string `json:"content_type"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
+	StorageProvider string `json:"storage_provider,omitempty"`
 }
 
 type keysResponse struct {
@@ -145,25 +149,34 @@ func bucketSummaryDTO(summary metadata.BucketSummary) bucketSummaryResponse {
 
 func objectSummaryDTO(obj metadata.Object) objectSummaryResponse {
 	return objectSummaryResponse{
-		Key:         obj.Key,
-		Size:        obj.Size,
-		ETag:        obj.ETag,
-		ContentType: obj.ContentType,
-		CreatedAt:   formatTime(obj.CreatedAt),
-		UpdatedAt:   formatTime(obj.UpdatedAt),
+		Key:             obj.Key,
+		Size:            obj.Size,
+		ETag:            obj.ETag,
+		ContentType:     obj.ContentType,
+		CreatedAt:       formatTime(obj.CreatedAt),
+		UpdatedAt:       formatTime(obj.UpdatedAt),
+		StorageProvider: objectStorageProvider(obj),
 	}
 }
 
 func objectDetailDTO(obj metadata.Object) objectDetail {
 	return objectDetail{
-		Key:         obj.Key,
-		Bucket:      obj.BucketName,
-		Size:        obj.Size,
-		ETag:        obj.ETag,
-		ContentType: obj.ContentType,
-		CreatedAt:   formatTime(obj.CreatedAt),
-		UpdatedAt:   formatTime(obj.UpdatedAt),
+		Key:             obj.Key,
+		Bucket:          obj.BucketName,
+		Size:            obj.Size,
+		ETag:            obj.ETag,
+		ContentType:     obj.ContentType,
+		CreatedAt:       formatTime(obj.CreatedAt),
+		UpdatedAt:       formatTime(obj.UpdatedAt),
+		StorageProvider: objectStorageProvider(obj),
 	}
+}
+
+func objectStorageProvider(obj metadata.Object) string {
+	if strings.HasPrefix(obj.StoragePath, metadata.DrivePathPrefix) {
+		return "google_drive"
+	}
+	return ""
 }
 
 func keyDTO(user metadata.User) keyResponse {

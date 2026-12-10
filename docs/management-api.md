@@ -31,6 +31,23 @@ WWW-Authenticate: Bearer realm="fbs"
 
 Malformed, invalid, or unsupported credentials return `401`. Inactive users or callers without the required role return `403`.
 
+## Direct Google Drive transfers
+
+These routes are enabled by the [Google Drive configuration](configuration.md#private-google-drive-transfers).
+They require an FBS bearer token and use the bucket's normal S3 access grants.
+
+| Request | Behavior |
+| --- | --- |
+| `POST /api/management/drive/uploads` | Accepts `bucket`, `key`, `size` in bytes, and optional `content_type` in JSON. Returns `upload_id` and a private `upload_url` for a resumable Drive upload, or `204` for a bucket that uses the regular upload path. |
+| `POST /api/management/drive/uploads/{uploadID}/complete` | Verifies Drive's file metadata and publishes the object. Retrying returns `204` after a successful commit. |
+| `DELETE /api/management/drive/uploads/{uploadID}` | Abandons an uncommitted upload. FBS collects its remote file after the session expires. |
+| `GET /api/management/drive/download?bucket=…&key=…` | Returns a `download_url` for an authenticated Google reader, or `204` for a local object. |
+
+Send file contents only to the Google upload URL. Keep that URL private. A
+completion returns `409` if the destination changed after initiation or the
+Drive object is incomplete or inconsistent. Existing S3 endpoints remain the
+entry points for AWS CLI and SDK clients.
+
 ## Resource Grants (mini-IAM)
 
 Normalized resource grants are the sharing model for S3 data-plane access. They are **not** AWS IAM policies, bucket policies, or ACLs. See `plan/access-control/access-control.md`.
