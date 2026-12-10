@@ -115,17 +115,20 @@ func (r *DriveUploads) Abort(ctx context.Context, upload DriveUpload) error {
 	return err
 }
 
-// Collectable returns IDs that cannot become live objects. Expired reservations get
-// a grace period so Drive has stopped accepting bytes before cleanup runs.
-func (r *DriveUploads) Collectable(ctx context.Context, now time.Time, limit int) ([]string, error) {
+// ClaimCollectable closes expired reservations before their files can be deleted.
+// Completed rows stay completed, so they cannot be published a second time.
+func (r *DriveUploads) ClaimCollectable(ctx context.Context, now time.Time, limit int) ([]string, error) {
 	rows, err := r.db.QueryContext(ctx, `
+		UPDATE drive_uploads
+		SET state = CASE WHEN state = 'pending' THEN 'aborted' ELSE state END
+		WHERE id IN (
 		SELECT u.id FROM drive_uploads u
 		WHERE (u.state != 'completed' AND u.expires_at <= ?)
 		   OR (u.state = 'completed' AND NOT EXISTS (
 			SELECT 1 FROM objects o WHERE o.bucket_name = u.bucket_name AND o.key = u.object_key
 				AND o.storage_path = ? || u.id
 		   ))
-		ORDER BY u.expires_at, u.id LIMIT ?`, now.UTC(), DrivePathPrefix, limit)
+		ORDER BY u.expires_at, u.id LIMIT ?) RETURNING id`, now.UTC(), DrivePathPrefix, limit)
 	if err != nil {
 		return nil, err
 	}

@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,11 +26,31 @@ import (
 // in-flight requests before the backing file is eligible for collection.
 const driveUploadTTL = 7*24*time.Hour + time.Hour
 
+// One Drive credential serves the instance. Bound initiation before any Drive calls.
+const driveStartsPerMinute = 30
+
 type DriveTransfers struct {
 	Bucket  string
 	Client  driveTransferProvider
 	Uploads *metadata.DriveUploads
 	Objects *ObjectHandlers
+
+	startMu     sync.Mutex
+	startWindow time.Time
+	startCount  int
+}
+
+func (d *DriveTransfers) allowStart(now time.Time) bool {
+	d.startMu.Lock()
+	defer d.startMu.Unlock()
+	if d.startWindow.IsZero() || now.Sub(d.startWindow) >= time.Minute {
+		d.startWindow, d.startCount = now, 0
+	}
+	if d.startCount >= driveStartsPerMinute {
+		return false
+	}
+	d.startCount++
+	return true
 }
 
 type driveTransferProvider interface {
@@ -107,6 +128,11 @@ func (d *DriveTransfers) start(w http.ResponseWriter, r *http.Request) {
 	existing, err := d.Objects.Objects.GetByKey(ctx, req.Bucket, req.Key)
 	if err != nil && !errors.Is(err, metadata.ErrObjectNotFound) {
 		d.fail(w, "look up upload destination", err, req.Bucket, req.Key)
+		return
+	}
+	if !d.allowStart(d.Objects.now()) {
+		w.Header().Set("Retry-After", "60")
+		writeDriveError(w, http.StatusTooManyRequests, "Too many Drive upload starts. Try again in a minute.")
 		return
 	}
 	id, err := d.Client.NewFileID(ctx)
@@ -264,7 +290,7 @@ func (d *DriveTransfers) Cleanup(ctx context.Context, interval time.Duration, lo
 }
 
 func (d *DriveTransfers) collect(ctx context.Context, logger *slog.Logger) {
-	ids, err := d.Uploads.Collectable(ctx, d.Objects.now(), 100)
+	ids, err := d.Uploads.ClaimCollectable(ctx, d.Objects.now(), 100)
 	if err != nil {
 		logger.Error("list abandoned Drive uploads", "error", err)
 		return

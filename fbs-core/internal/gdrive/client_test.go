@@ -115,7 +115,10 @@ func TestDriveSeekableReaderChecksMetadataAndStreamsRanges(t *testing.T) {
 			return verifyRefresh(t, req), nil
 		}
 		if req.URL.Query().Get("alt") != "media" {
-			return response(http.StatusOK, `{"id":"file_1","size":"8","md5Checksum":"`+testMD5+`","parents":["folder_1"],"mimeType":"video/mp4","webContentLink":"https://drive.google.com/uc?id=file_1"}`, nil), nil
+			return response(http.StatusOK, `{"id":"file_1","size":"8","md5Checksum":"`+testMD5+`","headRevisionId":"revision_1","parents":["folder_1"],"mimeType":"video/mp4","webContentLink":"https://drive.google.com/uc?id=file_1"}`, nil), nil
+		}
+		if req.URL.Path != "/drive/v3/files/file_1/revisions/revision_1" {
+			t.Fatalf("media request was not pinned to the verified revision: %s", req.URL.Path)
 		}
 		rangeHeader := req.Header.Get("Range")
 		ranges = append(ranges, rangeHeader)

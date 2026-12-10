@@ -42,14 +42,23 @@
 	async function downloadFromDrive(object: StorageObject) {
 		const client = connection.client;
 		if (!client || downloading) return;
+		const downloadTab = window.open('about:blank', '_blank');
+		if (!downloadTab) {
+			objects.error = 'Allow pop-ups to open the Google Drive download in a separate tab.';
+			return;
+		}
+		downloadTab.opener = null;
 		downloading = object.key;
 		objects.error = null;
 		try {
 			const url = await client.getDriveDownloadUrl(object.bucketName, object.key);
 			if (bucketName === object.bucketName && connection.client === client) {
-				window.location.assign(url);
+				downloadTab.location.replace(url);
+			} else {
+				downloadTab.close();
 			}
 		} catch (err) {
+			downloadTab.close();
 			if (bucketName === object.bucketName && connection.client === client) {
 				objects.error =
 					err instanceof Error ? err.message : 'Failed to start Google Drive download';

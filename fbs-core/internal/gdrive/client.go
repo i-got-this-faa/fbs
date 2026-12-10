@@ -19,7 +19,7 @@ import (
 
 const (
 	driveAPI      = "https://www.googleapis.com/drive/v3/files"
-	uploadAPI     = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true"
+	uploadAPI     = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&keepRevisionForever=true"
 	tokenEndpoint = "https://oauth2.googleapis.com/token"
 	requestLimit  = 30 * time.Second
 )
@@ -36,6 +36,7 @@ type File struct {
 	MD5         string
 	SHA256      string
 	DownloadURL string
+	RevisionID  string
 }
 
 type Client struct {
@@ -131,11 +132,12 @@ func (c *Client) GetFile(ctx context.Context, id string) (File, error) {
 		MD5         string   `json:"md5Checksum"`
 		SHA256      string   `json:"sha256Checksum"`
 		DownloadURL string   `json:"webContentLink"`
+		RevisionID  string   `json:"headRevisionId"`
 		Parents     []string `json:"parents"`
 		Trashed     bool     `json:"trashed"`
 		MIMEType    string   `json:"mimeType"`
 	}
-	uri := driveAPI + "/" + id + "?supportsAllDrives=true&fields=id,size,md5Checksum,sha256Checksum,webContentLink,parents,trashed,mimeType"
+	uri := driveAPI + "/" + id + "?supportsAllDrives=true&fields=id,size,md5Checksum,sha256Checksum,webContentLink,headRevisionId,parents,trashed,mimeType"
 	if err := c.getJSON(ctx, uri, &result); err != nil {
 		return File{}, err
 	}
@@ -155,7 +157,7 @@ func (c *Client) GetFile(ctx context.Context, id string) (File, error) {
 			return File{}, errors.New("invalid download URL from Google Drive")
 		}
 	}
-	return File{ID: id, Size: size, MD5: strings.ToLower(result.MD5), SHA256: strings.ToLower(result.SHA256), DownloadURL: result.DownloadURL}, nil
+	return File{ID: id, Size: size, MD5: strings.ToLower(result.MD5), SHA256: strings.ToLower(result.SHA256), DownloadURL: result.DownloadURL, RevisionID: result.RevisionID}, nil
 }
 
 func (c *Client) Delete(ctx context.Context, id string) error {

@@ -373,7 +373,10 @@ export class FbsApiClient implements FbsClient {
 			);
 		} catch (err) {
 			// Cancel only before completion is sent. The server may have committed a lost response.
-			await this.managementFetch(uploadPath, { method: 'DELETE' }).catch(() => undefined);
+			await this.managementFetch(uploadPath, {
+				method: 'DELETE',
+				signal: AbortSignal.timeout(5000)
+			}).catch(() => undefined);
 			throw err;
 		}
 

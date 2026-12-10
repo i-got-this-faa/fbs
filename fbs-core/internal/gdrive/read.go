@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Open checks the indexed object before returning a seekable stream. Only
@@ -20,17 +21,23 @@ func (c *Client) Open(ctx context.Context, id string, size int64, md5 string) (i
 	if file.Size != size || !strings.EqualFold(file.MD5, md5) {
 		return nil, errors.New("stored Google Drive file differs from the indexed object")
 	}
-	return &mediaStream{ctx: ctx, client: c, id: id, size: size}, nil
+	if !IsFileID(file.RevisionID) {
+		return nil, errors.New("missing verified Google Drive file revision")
+	}
+	uri := driveAPI + "/" + id + "/revisions/" + file.RevisionID + "?alt=media"
+	return &mediaStream{ctx: ctx, client: c, uri: uri, size: size, idleLimit: requestLimit}, nil
 }
 
 type mediaStream struct {
-	ctx      context.Context
-	client   *Client
-	id       string
-	size     int64
-	position int64
-	body     io.ReadCloser
-	closed   bool
+	ctx       context.Context
+	client    *Client
+	uri       string
+	idleLimit time.Duration
+	size      int64
+	position  int64
+	body      io.ReadCloser
+	cancel    context.CancelFunc
+	closed    bool
 }
 
 func (s *mediaStream) Read(buffer []byte) (int, error) {
@@ -53,7 +60,15 @@ func (s *mediaStream) Read(buffer []byte) (int, error) {
 	if left := s.size - s.position; int64(len(buffer)) > left {
 		buffer = buffer[:left]
 	}
+	// The timeout applies only while waiting for upstream bytes, not while the
+	// downstream client consumes them or across the full transfer.
+	timer := time.AfterFunc(s.idleLimit, s.cancel)
 	n, err := s.body.Read(buffer)
+	if !timer.Stop() {
+		_ = s.closeBody()
+		s.closed = true
+		return n, context.DeadlineExceeded
+	}
 	s.position += int64(n)
 	if err == io.EOF && s.position < s.size {
 		return n, io.ErrUnexpectedEOF
@@ -99,12 +114,22 @@ func (s *mediaStream) closeBody() error {
 	}
 	body := s.body
 	s.body = nil
+	s.cancel()
+	s.cancel = nil
 	return body.Close()
 }
 
 func (s *mediaStream) openRange() (io.ReadCloser, error) {
-	uri := driveAPI + "/" + s.id + "?alt=media&supportsAllDrives=true"
-	req, err := s.client.driveRequest(s.ctx, http.MethodGet, uri, nil)
+	ctx, cancel := context.WithCancel(s.ctx)
+	ok := false
+	defer func() {
+		if !ok {
+			cancel()
+		}
+	}()
+	timer := time.AfterFunc(s.idleLimit, cancel)
+	defer timer.Stop()
+	req, err := s.client.driveRequest(ctx, http.MethodGet, s.uri, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +140,12 @@ func (s *mediaStream) openRange() (io.ReadCloser, error) {
 		wantStatus = http.StatusPartialContent
 	}
 	res, err := s.client.do(req)
+	if !timer.Stop() {
+		if res != nil {
+			res.Body.Close()
+		}
+		return nil, context.DeadlineExceeded
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -130,5 +161,7 @@ func (s *mediaStream) openRange() (io.ReadCloser, error) {
 		res.Body.Close()
 		return nil, errors.New("unexpected media length from Google Drive")
 	}
+	ok = true
+	s.cancel = cancel
 	return res.Body, nil
 }

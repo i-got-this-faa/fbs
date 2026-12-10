@@ -86,6 +86,8 @@ upload is reported to the user, without sending the data to the FBS server.
 
 Existing S3 clients upload through FBS as before. S3 reads, copies, and FBS share
 links can stream a Drive-backed file through FBS using the configured account.
+FBS-created Drive uploads retain their initial binary revision so streamed reads
+can stay on the revision verified against the object metadata.
 The Drive bucket setting does not migrate existing files.
 
 ## Transfer Timeout Policy

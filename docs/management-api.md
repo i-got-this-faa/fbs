@@ -38,7 +38,7 @@ They require an FBS bearer token and use the bucket's normal S3 access grants.
 
 | Request | Behavior |
 | --- | --- |
-| `POST /api/management/drive/uploads` | Accepts `bucket`, `key`, `size` in bytes, and optional `content_type` in JSON. Returns `upload_id` and a private `upload_url` for a resumable Drive upload, or `204` for a bucket that uses the regular upload path. |
+| `POST /api/management/drive/uploads` | Accepts `bucket`, `key`, `size` in bytes, and optional `content_type` in JSON. Returns `upload_id` and a private `upload_url` for a resumable Drive upload, or `204` for a bucket that uses the regular upload path. An instance allows up to 30 starts per minute; excess requests return `429` with `Retry-After`. |
 | `POST /api/management/drive/uploads/{uploadID}/complete` | Verifies Drive's file metadata and publishes the object. Retrying returns `204` after a successful commit. |
 | `DELETE /api/management/drive/uploads/{uploadID}` | Abandons an uncommitted upload. FBS collects its remote file after the session expires. |
 | `GET /api/management/drive/download?bucket=…&key=…` | Returns a `download_url` for an authenticated Google reader, or `204` for a local object. |

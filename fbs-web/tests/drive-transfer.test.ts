@@ -65,7 +65,9 @@ test('resumes at the acknowledged offset and retries completion without uploadin
 	);
 	expect(finalizations).toBe(2);
 	expect(
-		requests.filter((request) => request.url.startsWith(fbs)).map((request) => request.method)
+		requests
+			.filter((request) => new URL(request.url).origin === fbs)
+			.map((request) => request.method)
 	).toEqual(['POST', 'POST', 'POST']);
 	expect(requests.filter((request) => request.url === drive)).toHaveLength(3);
 });

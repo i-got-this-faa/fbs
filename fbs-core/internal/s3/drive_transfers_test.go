@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/gdrive"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
@@ -70,15 +71,17 @@ func (p *testDriveProvider) finish(id string, size int64) {
 }
 
 type driveTestEnv struct {
-	router     http.Handler
-	transfers  *DriveTransfers
-	provider   *testDriveProvider
-	objects    metadata.ObjectRepository
-	ownerToken string
-	ownerSigV4 auth.SigV4Credentials
-	otherToken string
-	ownerID    string
-	now        time.Time
+	router      http.Handler
+	transfers   *DriveTransfers
+	provider    *testDriveProvider
+	objects     metadata.ObjectRepository
+	ownerToken  string
+	ownerSigV4  auth.SigV4Credentials
+	otherToken  string
+	memberToken string
+	memberID    string
+	ownerID     string
+	now         time.Time
 }
 
 func newDriveTestEnv(t *testing.T) *driveTestEnv {
@@ -102,6 +105,10 @@ func newDriveTestEnv(t *testing.T) *driveTestEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	memberBearer, _, member, err := auth.CreateBearerToken(ctx, users, "Drive member", "member")
+	if err != nil {
+		t.Fatal(err)
+	}
 	buckets := metadata.NewBucketRepository(db)
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	for _, name := range []string{driveBucket, localBucket} {
@@ -111,13 +118,15 @@ func newDriveTestEnv(t *testing.T) *driveTestEnv {
 	}
 	cache := metadata.NewMetadataCache(1024 * 1024)
 	env := &driveTestEnv{
-		provider:   &testDriveProvider{files: make(map[string]gdrive.File)},
-		objects:    metadata.NewCachedObjectRepository(metadata.NewObjectRepository(db), cache),
-		ownerToken: ownerBearer.RawToken,
-		ownerSigV4: ownerSigV4,
-		otherToken: otherBearer.RawToken,
-		ownerID:    owner.ID,
-		now:        now,
+		provider:    &testDriveProvider{files: make(map[string]gdrive.File)},
+		objects:     metadata.NewCachedObjectRepository(metadata.NewObjectRepository(db), cache),
+		ownerToken:  ownerBearer.RawToken,
+		ownerSigV4:  ownerSigV4,
+		otherToken:  otherBearer.RawToken,
+		memberToken: memberBearer.RawToken,
+		memberID:    member.ID,
+		ownerID:     owner.ID,
+		now:         now,
 	}
 	grants := metadata.NewGrantRepository(db)
 	objects := &ObjectHandlers{
@@ -285,4 +294,73 @@ func TestDriveCleanupKeepsPublishedObjectAndCollectsExpiredUploads(t *testing.T)
 	if _, err := env.objects.GetByKey(t.Context(), driveBucket, "committed"); err != nil {
 		t.Fatalf("cleanup removed published metadata: %v", err)
 	}
+}
+
+func TestDriveCleanupClaimClosesReservationBeforeDeletion(t *testing.T) {
+	env := newDriveTestEnv(t)
+	id := env.start(t, "claim", 8)
+	repo := env.transfers.Uploads
+	upload, err := repo.Get(t.Context(), id, env.ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := repo.ClaimCollectable(t.Context(), upload.ExpiresAt, 100)
+	if err != nil || !slices.Equal(ids, []string{id}) {
+		t.Fatalf("unexpected cleanup claim: %v, %v", ids, err)
+	}
+	published, err := repo.Complete(t.Context(), upload, &metadata.Object{}, upload.ExpiresAt.Add(-time.Second))
+	if published || !errors.Is(err, metadata.ErrDriveUploadClosed) {
+		t.Fatalf("stale completion not rejected after claim: %v, %v", published, err)
+	}
+	ids, err = repo.ClaimCollectable(t.Context(), upload.ExpiresAt, 100)
+	if err != nil || !slices.Equal(ids, []string{id}) {
+		t.Fatalf("failed deletions must remain retryable: %v, %v", ids, err)
+	}
+}
+
+func TestDriveUploadStartLimiterRejectsBeforeProviderCalls(t *testing.T) {
+	env := newDriveTestEnv(t)
+	for i := 0; i < driveStartsPerMinute; i++ {
+		env.start(t, "queued", 8)
+	}
+	res := env.request(t, env.ownerToken, http.MethodPost, driveUploadPath,
+		`{"bucket":"drive-bucket","key":"queued","size":8}`, http.StatusTooManyRequests)
+	if res.Header().Get("Retry-After") == "" || env.provider.nextID != driveStartsPerMinute {
+		t.Fatal("rate-limited request reached Drive or lacked retry guidance")
+	}
+	env.now = env.now.Add(time.Minute)
+	env.start(t, "queued", 8)
+}
+
+func TestDriveTransferRespectsMemberPrefixGrants(t *testing.T) {
+	env := newDriveTestEnv(t)
+	for _, action := range []iam.Action{iam.ActionGetObject, iam.ActionPutObject} {
+		err := env.transfers.Objects.Grants.Create(t.Context(), &metadata.Grant{
+			ID: string(action), BucketName: driveBucket, GranteeUserID: env.memberID,
+			Action: action, KeyPrefix: "allowed/", IsActive: true, CreatedAt: env.now, UpdatedAt: env.now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := env.start(t, "outside/clip.mp4", 8)
+	env.provider.finish(id, 8)
+	env.request(t, env.ownerToken, http.MethodPost, driveUploadPath+"/"+id+"/complete", "", http.StatusNoContent)
+	env.request(t, env.memberToken, http.MethodGet, "/api/management/drive/download?bucket="+driveBucket+"&key=outside/clip.mp4", "", http.StatusForbidden)
+	env.request(t, env.memberToken, http.MethodPost, driveUploadPath,
+		`{"bucket":"drive-bucket","key":"outside/clip.mp4","size":8}`, http.StatusForbidden)
+
+	res := env.request(t, env.memberToken, http.MethodPost, driveUploadPath,
+		`{"bucket":"drive-bucket","key":"allowed/clip.mp4","size":8}`, http.StatusOK)
+	var session struct {
+		ID string `json:"upload_id"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&session); err != nil || session.ID == "" {
+		t.Fatalf("invalid session: %v", err)
+	}
+	env.provider.finish(session.ID, 8)
+	if err := env.transfers.Objects.Grants.Delete(t.Context(), string(iam.ActionPutObject)); err != nil {
+		t.Fatal(err)
+	}
+	env.request(t, env.memberToken, http.MethodPost, driveUploadPath+"/"+session.ID+"/complete", "", http.StatusForbidden)
 }
