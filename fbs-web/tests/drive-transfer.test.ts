@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { FbsApiClient } from '../src/lib/services/api-client';
-import { readDriveDownload, readDriveUpload } from '../src/lib/services/drive-transfer';
+import {
+	readDriveDownload,
+	readDriveUpload,
+	startDriveUpload
+} from '../src/lib/services/drive-transfer';
 
 const fbs = 'https://fbs.test';
 const drive = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=id';
@@ -116,4 +120,50 @@ test('accepts only HTTPS Drive links and keeps authorized downloads off FBS', as
 	});
 	const client = new FbsApiClient(fbs, 'fbs-token');
 	expect(await client.getDriveDownloadUrl('media', 'some/file')).toBe(downloadURL);
+});
+
+test('honors retry-after when starting a Drive upload without falling back to S3', async () => {
+	let starts = 0;
+	const calls: string[] = [];
+	mockFetch(async (input, init) => {
+		const request = new Request(input, init);
+		calls.push(request.url);
+		if (request.url === `${fbs}/api/management/drive/uploads`) {
+			return ++starts === 1
+				? new Response(null, { status: 429, headers: { 'Retry-After': '0' } })
+				: Response.json(session);
+		}
+		if (request.url === drive) return new Response(null, { status: 201 });
+		if (request.url.endsWith('/complete')) return new Response(null, { status: 204 });
+		throw new Error('Unexpected request');
+	});
+	await new FbsApiClient(fbs, 'fbs-token').uploadObject({
+		bucket: 'media',
+		key: 'small.txt',
+		body: 'bytes'
+	});
+	const url = `${fbs}/api/management/drive/uploads`;
+	expect(calls).toEqual([url, url, drive, `${url}/${session.upload_id}/complete`]);
+});
+
+test('can cancel while waiting for the Drive start window', async () => {
+	const controller = new AbortController();
+	let starts = 0;
+	const pending = startDriveUpload(async () => {
+		starts++;
+		return new Response(null, { status: 429, headers: { 'Retry-After': '60' } });
+	}, controller.signal);
+	setTimeout(() => controller.abort(new Error('cancel test')), 0);
+	await expect(pending).rejects.toThrow('cancel test');
+	expect(starts).toBe(1);
+});
+
+test('stops retrying if Drive remains rate limited', async () => {
+	let starts = 0;
+	const result = await startDriveUpload(async () => {
+		starts++;
+		return new Response(null, { status: 429, headers: { 'Retry-After': '0' } });
+	});
+	expect(result.status).toBe(429);
+	expect(starts).toBe(3);
 });

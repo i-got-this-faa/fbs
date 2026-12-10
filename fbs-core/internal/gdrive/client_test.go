@@ -65,6 +65,9 @@ func TestDriveUploadInitiationKeepsMediaOffServer(t *testing.T) {
 			}
 			return response(http.StatusOK, `{"ids":["file_1"]}`, nil), nil
 		case 3:
+			if req.URL.Query().Get("ignoreDefaultVisibility") != "true" {
+				t.Fatal("Drive file creation must opt out of domain-default file visibility")
+			}
 			if req.Method != http.MethodPost || req.URL.String() != uploadAPI || req.Header.Get("Origin") != "https://fbs.example" || req.Header.Get("X-Upload-Content-Length") != "1234" || req.Header.Get("X-Upload-Content-Type") != "video/mp4" {
 				t.Fatal("invalid resumable initiation request")
 			}

@@ -38,7 +38,12 @@ import type {
 } from '$lib/types/api';
 import { ShareLinksApi } from './share-links';
 import { S3RequestError } from './s3-error';
-import { readDriveDownload, readDriveUpload, uploadToDrive } from './drive-transfer';
+import {
+	readDriveDownload,
+	readDriveUpload,
+	startDriveUpload,
+	uploadToDrive
+} from './drive-transfer';
 import { completeMultipartUpload } from './multipart-completion';
 import { sha256Hex } from '$lib/utils/crypto';
 import {
@@ -336,7 +341,8 @@ export class FbsApiClient implements FbsClient {
 		options?: UploadObjectOptions
 	): Promise<boolean> {
 		const contentType = req.contentType ?? (file.type || 'application/octet-stream');
-		const start = await this.managementFetch('/drive/uploads', {
+		const signal = options?.signal;
+		const request: RequestInit = {
 			method: 'POST',
 			body: JSON.stringify({
 				bucket: req.bucket,
@@ -344,8 +350,12 @@ export class FbsApiClient implements FbsClient {
 				size: file.size,
 				content_type: contentType
 			}),
-			signal: options?.signal
-		});
+			signal
+		};
+		const start = await startDriveUpload(
+			() => this.managementFetch('/drive/uploads', request),
+			signal
+		);
 		if (start.status === 204 || start.status === 404) return false;
 		if (!start.ok) await this.throwManagementError(start, 'Failed to start Google Drive upload');
 

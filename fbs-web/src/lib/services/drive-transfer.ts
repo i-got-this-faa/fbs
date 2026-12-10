@@ -1,5 +1,24 @@
 const chunkSize = 8 * 1024 * 1024;
 const maxRetries = 4;
+const maxStartRetries = 2;
+const maxStartWaitSeconds = 60;
+
+/** Retry only rejected upload starts; an accepted request may already own a session. */
+export async function startDriveUpload(
+	start: () => Promise<Response>,
+	signal?: AbortSignal
+): Promise<Response> {
+	for (let retries = 0; ; retries++) {
+		signal?.throwIfAborted();
+		const response = await start();
+		if (response.status !== 429 || retries === maxStartRetries) return response;
+		const header = response.headers.get('Retry-After');
+		const seconds = header !== null && /^\d+$/.test(header) ? Number(header) : NaN;
+		if (!Number.isSafeInteger(seconds) || seconds > maxStartWaitSeconds) return response;
+		await response.body?.cancel().catch(() => undefined);
+		await retryDelay(seconds * 1000, signal);
+	}
+}
 
 export function readDriveUpload(value: unknown): { id: string; url: string } {
 	if (
@@ -128,6 +147,7 @@ function confirmedOffset(range: string | null): number {
 
 function retryDelay(milliseconds: number, signal?: AbortSignal): Promise<void> {
 	return new Promise((resolve, reject) => {
+		signal?.throwIfAborted();
 		const timeout = setTimeout(() => {
 			signal?.removeEventListener('abort', abort);
 			resolve();
