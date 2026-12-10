@@ -1,18 +1,40 @@
 package s3
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/gdrive"
 	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
+
+type driveObjectReader interface {
+	Open(context.Context, string, int64, string) (io.ReadSeekCloser, error)
+}
+
+func (h *ObjectHandlers) openStoredObject(ctx context.Context, obj *metadata.Object) (io.ReadSeekCloser, error) {
+	if id, ok := strings.CutPrefix(obj.StoragePath, metadata.DrivePathPrefix); ok {
+		if h.Drive == nil {
+			return nil, errors.New("storage on Google Drive is unavailable")
+		}
+		file, err := h.Drive.Open(ctx, id, obj.Size, obj.ETag)
+		if errors.Is(err, gdrive.ErrNotFound) {
+			return nil, storage.ErrNotFound
+		}
+		return file, err
+	}
+	return h.Storage.Open(ctx, obj.StoragePath)
+}
 
 func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Request, bucketName, key string) (*metadata.Object, bool) {
 	if key == "" {
@@ -40,7 +62,7 @@ func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Reques
 type storageReadErrorMapper func(http.ResponseWriter, *http.Request, *ObjectHandlers, error, *metadata.Object)
 
 func (h *ObjectHandlers) serveObject(w http.ResponseWriter, r *http.Request, obj *metadata.Object, cacheControl, responseContentDisposition string, mapReadError storageReadErrorMapper) {
-	file, err := h.Storage.Open(r.Context(), obj.StoragePath)
+	file, err := h.openStoredObject(r.Context(), obj)
 	if err != nil {
 		mapReadError(w, r, h, err, obj)
 		return

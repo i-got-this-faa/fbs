@@ -26,6 +26,7 @@ type app struct {
 	authChain        *auth.ChainAuthenticator
 	bootstrap        metadata.BootstrapRepository
 	multipartUploads metadata.MultipartUploadRepository
+	driveTransfers   *s3.DriveTransfers
 }
 
 func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slog.Logger) (*app, error) {
@@ -40,8 +41,9 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 
 	bucketRepo := metadata.NewBucketRepository(db)
 	objectRepo := metadata.NewObjectRepository(db)
+	var cache *metadata.MetadataCache
 	if cfg.MetadataCacheSizeBytes > 0 {
-		cache := metadata.NewMetadataCache(cfg.MetadataCacheSizeBytes)
+		cache = metadata.NewMetadataCache(cfg.MetadataCacheSizeBytes)
 		bucketRepo = metadata.NewCachedBucketRepository(bucketRepo, cache)
 		objectRepo = metadata.NewCachedObjectRepository(objectRepo, cache)
 	}
@@ -51,7 +53,14 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 	multipartRepo := metadata.NewMultipartUploadRepository(db)
 	shareLinkRepo := metadata.NewShareLinkRepository(db)
 
-	return &app{
+	drive, err := configuredDrive(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if drive != nil {
+		store = &driveDisk{DiskEngine: store, drive: drive}
+	}
+	app := &app{
 		objects: &s3.ObjectHandlers{
 			Users:            userRepo,
 			Buckets:          bucketRepo,
@@ -87,7 +96,15 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 		authChain:        newAuthChain(cfg.DevMode, userRepo, metadata.NewSigV4UserRepository(db)),
 		bootstrap:        metadata.NewBootstrapRepository(db),
 		multipartUploads: multipartRepo,
-	}, nil
+	}
+	if drive != nil {
+		app.objects.Drive = drive
+		app.driveTransfers = &s3.DriveTransfers{
+			Bucket: cfg.GoogleDrive.Bucket, Client: drive,
+			Uploads: metadata.NewDriveUploads(db, cache), Objects: app.objects,
+		}
+	}
+	return app, nil
 }
 
 // newAuthChain builds the authenticator chain shared by the S3 and Management
@@ -115,7 +132,9 @@ func reconcileStorage(ctx context.Context, store storage.DiskEngine, db *sql.DB)
 		}
 		paths := make([]string, 0, len(bucketObjects))
 		for _, object := range bucketObjects {
-			paths = append(paths, object.StoragePath)
+			if !strings.HasPrefix(object.StoragePath, metadata.DrivePathPrefix) {
+				paths = append(paths, object.StoragePath)
+			}
 		}
 		return paths, nil
 	})

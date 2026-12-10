@@ -2,10 +2,18 @@
 	import FileTypeIcon from '$lib/components/FileTypeIcon.svelte';
 	import EmptyState from '$lib/components/EmptyState.svelte';
 	import LoadingSpinner from '$lib/components/LoadingSpinner.svelte';
+	import { getConnectionContext } from '$lib/stores/connection.svelte';
 	import { getObjectsContext } from '$lib/stores/objects.svelte';
 	import type { StorageObject } from '$lib/types/api';
 	import { contentTypeIconName, formatBytes, keyBasename, timeAgo } from '$lib/utils/format';
-	import { ChevronRightIcon, CopyIcon, LinkIcon, FolderIcon, SearchIcon } from 'lucide-svelte';
+	import {
+		ChevronRightIcon,
+		CopyIcon,
+		DownloadIcon,
+		LinkIcon,
+		FolderIcon,
+		SearchIcon
+	} from 'lucide-svelte';
 	import { untrack } from 'svelte';
 	import {
 		Table,
@@ -27,7 +35,38 @@
 	const { bucketName, refreshKey = 0, onopenmetadata, oncopyobject, onshare }: Props = $props();
 
 	const objects = getObjectsContext();
+	const connection = getConnectionContext();
 	let searchQuery = $state('');
+	let downloading = $state<string | null>(null);
+
+	async function downloadFromDrive(object: StorageObject) {
+		const client = connection.client;
+		if (!client || downloading) return;
+		const downloadTab = window.open('about:blank', '_blank');
+		if (!downloadTab) {
+			objects.error = 'Allow pop-ups to open the Google Drive download in a separate tab.';
+			return;
+		}
+		downloadTab.opener = null;
+		downloading = object.key;
+		objects.error = null;
+		try {
+			const url = await client.getDriveDownloadUrl(object.bucketName, object.key);
+			if (bucketName === object.bucketName && connection.client === client) {
+				downloadTab.location.replace(url);
+			} else {
+				downloadTab.close();
+			}
+		} catch (err) {
+			downloadTab.close();
+			if (bucketName === object.bucketName && connection.client === client) {
+				objects.error =
+					err instanceof Error ? err.message : 'Failed to start Google Drive download';
+			}
+		} finally {
+			downloading = null;
+		}
+	}
 
 	function getFolderDisplayName(folderPrefix: string, parentPrefix: string): string {
 		return folderPrefix.slice(parentPrefix.length).replace(/\/$/, '');
@@ -320,6 +359,18 @@
 								</TableCell>
 								<TableCell class="text-right">
 									<div class="flex items-center justify-end gap-1">
+										{#if obj.storageProvider === 'google_drive'}
+											<button
+												type="button"
+												onclick={() => downloadFromDrive(obj)}
+												disabled={downloading !== null}
+												class="rounded-md p-1.5 text-surface-500 transition-colors hover:bg-surface-800 hover:text-surface-200 disabled:opacity-50"
+												aria-label={`Download ${obj.key} from Google Drive`}
+												title="Download from Google Drive"
+											>
+												<DownloadIcon size={14} />
+											</button>
+										{/if}
 										<button
 											onclick={() => onshare(obj)}
 											class="rounded-md p-1.5 text-surface-500 transition-colors hover:bg-surface-800 hover:text-surface-200"

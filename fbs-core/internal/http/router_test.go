@@ -72,12 +72,13 @@ func TestCORSPreflight(t *testing.T) {
 	}
 }
 
-func TestCORSExposesContentDisposition(t *testing.T) {
+func TestCORSExposesDownloadAndRetryHeaders(t *testing.T) {
 	t.Parallel()
 
 	router := NewRouter(testConfig(), testLogger(), func(r chi.Router) {
 		r.Get("/download", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Disposition", `attachment; filename="archive.tar.gz"`)
+			w.Header().Set("Retry-After", "10")
 		})
 	})
 	recorder := httptest.NewRecorder()
@@ -90,12 +91,16 @@ func TestCORSExposesContentDisposition(t *testing.T) {
 		t.Fatalf("Content-Disposition = %q, want attachment filename", got)
 	}
 	exposedHeaders := recorder.Header().Get("Access-Control-Expose-Headers")
-	for _, header := range strings.Split(exposedHeaders, ",") {
-		if strings.EqualFold(strings.TrimSpace(header), "Content-Disposition") {
-			return
+	headers := strings.Split(exposedHeaders, ",")
+	for _, want := range []string{"Content-Disposition", "Retry-After"} {
+		found := false
+		for _, header := range headers {
+			found = found || strings.EqualFold(strings.TrimSpace(header), want)
+		}
+		if !found {
+			t.Errorf("exposed headers = %q, missing %s", exposedHeaders, want)
 		}
 	}
-	t.Fatalf("exposed headers = %q, want Content-Disposition", exposedHeaders)
 }
 
 func TestRouterPreservesReaderFrom(t *testing.T) {

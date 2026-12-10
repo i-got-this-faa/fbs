@@ -58,6 +58,39 @@ The server refuses to start when:
 - Multipart cleanup interval is below `1m`.
 - Dev mode is enabled while binding to anything other than `127.0.0.1`, `localhost`, or `::1`.
 
+## Private Google Drive transfers
+
+Create an FBS bucket and a dedicated private Google Drive folder. Enable the
+Drive API for your OAuth app, grant the app access to the folder, and obtain
+an [offline OAuth refresh token](https://developers.google.com/identity/protocols/oauth2/web-server#offline)
+for an account that can create, read, and delete files there. Prefer the
+[`drive.file` scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+with a folder created by or explicitly granted to the OAuth app. Supply the
+credentials to the server through your deployment's secret configuration.
+
+| Environment variable | Purpose |
+| --- | --- |
+| `FBS_GOOGLE_DRIVE_BUCKET` | Existing FBS bucket that uses Drive for new dashboard uploads. |
+| `FBS_GOOGLE_DRIVE_FOLDER_ID` | Drive folder that owns the backing files. |
+| `FBS_GOOGLE_DRIVE_CLIENT_ID` | Google OAuth client ID. |
+| `FBS_GOOGLE_DRIVE_CLIENT_SECRET` | Google OAuth client secret. |
+| `FBS_GOOGLE_DRIVE_REFRESH_TOKEN` | Offline access token refresh credential. |
+
+These settings are environment-only. An authenticated server is required.
+Keep token and folder settings available while indexed Drive files still exist.
+Clear the bucket setting to stop new Drive uploads while retaining access to
+existing Drive files. The dashboard sends media directly to Google and offers
+**Download from Drive** on Drive-backed objects. Downloaders sign in with a
+Google account that can access the file. A Google Drive error during an opted-in
+upload is reported to the user, without sending the data to the FBS server.
+
+Existing S3 clients upload through FBS as before. S3 reads, copies, and FBS share
+links can stream a Drive-backed file through FBS using the configured account.
+FBS-created Drive uploads skip any domain-wide default visibility; they still
+inherit the configured folder’s permissions. They retain their initial binary revision so streamed reads
+can stay on the revision verified against the object metadata.
+The Drive bucket setting does not migrate existing files.
+
 ## Transfer Timeout Policy
 
 `FBS_WRITE_TIMEOUT` defaults to `30s`. Ordinary responses retain the HTTP

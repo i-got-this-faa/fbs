@@ -263,6 +263,25 @@ CREATE TABLE IF NOT EXISTS share_links (
 CREATE INDEX IF NOT EXISTS idx_share_links_bucket ON share_links(bucket_name, created_at DESC);
 `,
 	},
+	{
+		version: 13,
+		name:    "track direct Drive uploads",
+		sql: `
+CREATE TABLE IF NOT EXISTS drive_uploads (
+    id           TEXT PRIMARY KEY,
+    bucket_name  TEXT NOT NULL,
+    bucket_since TIMESTAMP NOT NULL,
+    object_key   TEXT NOT NULL,
+    user_id      TEXT NOT NULL,
+    expected_path TEXT NOT NULL,
+    size         INTEGER NOT NULL CHECK (size >= 0),
+    content_type TEXT NOT NULL,
+    expires_at   TIMESTAMP NOT NULL,
+    state        TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'completed', 'aborted'))
+);
+CREATE INDEX IF NOT EXISTS idx_drive_uploads_expiry ON drive_uploads(expires_at);
+`,
+	},
 }
 
 // validSQLIdentifier matches simple SQLite identifiers: letter/digit/underscore,

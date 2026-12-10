@@ -466,6 +466,10 @@ export class MockFbsClient implements FbsClient {
 		return `mock://localhost/${bucket}/${key}`;
 	}
 
+	async getDriveDownloadUrl(): Promise<string> {
+		throw new Error('Google Drive is unavailable in demo mode');
+	}
+
 	async createPublicObjectUrl(
 		bucket: string,
 		key: string,

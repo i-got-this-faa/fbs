@@ -65,7 +65,7 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sourceFile, err := h.Storage.Open(r.Context(), sourceObject.StoragePath)
+	sourceFile, err := h.openStoredObject(r.Context(), sourceObject)
 	if err != nil {
 		mapAuthenticatedStorageReadError(w, r, h, err, sourceObject)
 		return

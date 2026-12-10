@@ -38,6 +38,12 @@ import type {
 } from '$lib/types/api';
 import { ShareLinksApi } from './share-links';
 import { S3RequestError } from './s3-error';
+import {
+	readDriveDownload,
+	readDriveUpload,
+	startDriveUpload,
+	uploadToDrive
+} from './drive-transfer';
 import { completeMultipartUpload } from './multipart-completion';
 import { sha256Hex } from '$lib/utils/crypto';
 import {
@@ -277,6 +283,16 @@ export class FbsApiClient implements FbsClient {
 		return `${this.baseUrl.replace(/\/$/, '')}/${encodeBucketName(bucket)}/${encodeObjectKeyPath(key)}`;
 	}
 
+	async getDriveDownloadUrl(bucket: string, key: string): Promise<string> {
+		const query = new URLSearchParams({ bucket, key });
+		const res = await this.managementFetch(`/drive/download?${query}`);
+		if (res.status === 204) {
+			throw new Error('This object is no longer on Google Drive. Refresh the list and try again.');
+		}
+		if (!res.ok) await this.throwManagementError(res, 'Failed to start Google Drive download');
+		return readDriveDownload(await res.json());
+	}
+
 	async createPublicObjectUrl(
 		bucket: string,
 		key: string,
@@ -305,9 +321,10 @@ export class FbsApiClient implements FbsClient {
 		};
 	}
 
-	/** S3 PutObject or multipart upload, selected automatically by object size. */
+	/** Use the optional Drive session or choose an S3 upload by object size. */
 	async uploadObject(req: UploadObjectRequest, options?: UploadObjectOptions): Promise<void> {
 		const body = toUploadBlob(req.body, req.contentType);
+		if (body && (await this.tryDriveUpload(req, body, options))) return;
 		const threshold = options?.multipartThresholdBytes ?? DEFAULT_MULTIPART_THRESHOLD_BYTES;
 
 		if (!body || body.size <= threshold) {
@@ -316,6 +333,74 @@ export class FbsApiClient implements FbsClient {
 		}
 
 		await this.uploadMultipartObject(req, body, options);
+	}
+
+	private async tryDriveUpload(
+		req: UploadObjectRequest,
+		file: Blob,
+		options?: UploadObjectOptions
+	): Promise<boolean> {
+		const contentType = req.contentType ?? (file.type || 'application/octet-stream');
+		const signal = options?.signal;
+		const request: RequestInit = {
+			method: 'POST',
+			body: JSON.stringify({
+				bucket: req.bucket,
+				key: req.key,
+				size: file.size,
+				content_type: contentType
+			}),
+			signal
+		};
+		const start = await startDriveUpload(
+			() => this.managementFetch('/drive/uploads', request),
+			signal
+		);
+		if (start.status === 204 || start.status === 404) return false;
+		if (!start.ok) await this.throwManagementError(start, 'Failed to start Google Drive upload');
+
+		const session = readDriveUpload(await start.json());
+		const uploadPath = `/drive/uploads/${encodeURIComponent(session.id)}`;
+		const report = (phase: UploadProgress['phase'], loadedBytes: number) => {
+			reportUploadProgress(options, {
+				bucket: req.bucket,
+				key: req.key,
+				fileName: req.fileName ?? keyFileName(req.key),
+				loadedBytes,
+				totalBytes: file.size,
+				percent: file.size === 0 ? 100 : (loadedBytes / file.size) * 100,
+				phase
+			});
+		};
+		try {
+			report('single', 0);
+			await uploadToDrive(
+				session.url,
+				file,
+				contentType,
+				(bytes) => report('single', bytes),
+				options?.signal
+			);
+		} catch (err) {
+			// Cancel only before completion is sent. The server may have committed a lost response.
+			await this.managementFetch(uploadPath, {
+				method: 'DELETE',
+				signal: AbortSignal.timeout(5000)
+			}).catch(() => undefined);
+			throw err;
+		}
+
+		await completeMultipartUpload(async () => {
+			report('completing', file.size);
+			const res = await this.managementFetch(`${uploadPath}/complete`, {
+				method: 'POST',
+				body: '{}',
+				signal: options?.signal
+			});
+			if (!res.ok) await this.throwManagementError(res, 'Failed to finish Google Drive upload');
+		}, options);
+		report('done', file.size);
+		return true;
 	}
 
 	private async putObject(
@@ -944,6 +1029,7 @@ interface ManagementObjectResponse {
 	content_type: string;
 	created_at: string;
 	updated_at: string;
+	storage_provider?: string;
 }
 
 interface ManagementObjectsResponse {
@@ -1039,7 +1125,8 @@ function mapObject(bucketName: string, object: ManagementObjectResponse): Storag
 		etag: object.etag,
 		contentType: object.content_type,
 		createdAt: object.created_at,
-		updatedAt: object.updated_at
+		updatedAt: object.updated_at,
+		...(object.storage_provider === 'google_drive' ? { storageProvider: 'google_drive' } : {})
 	};
 }
 
