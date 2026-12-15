@@ -34,14 +34,14 @@ test('llms.txt has a title, summary, and linked doc sections', () => {
     {
       name: 'FBS',
       summary: 'Object storage.',
-      details: ['Details.'],
+      details: ['Details.', 'More details.'],
       docs: [{ path: '/docs/', title: 'Overview', description: 'Start here.' }],
       optional: [{ path: '/terms/', title: 'Terms', description: '' }]
     },
     SITE
   );
 
-  assert.ok(text.startsWith('# FBS\n\n> Object storage.\n\nDetails.\n'));
+  assert.ok(text.startsWith('# FBS\n\n> Object storage.\n\nDetails.\n\nMore details.\n'));
   assert.ok(text.includes('## Docs\n\n- [Overview](https://fbs.faaa.me/docs/): Start here.\n'));
   assert.ok(text.includes('## Optional\n\n- [Terms](https://fbs.faaa.me/terms/)\n'));
 });

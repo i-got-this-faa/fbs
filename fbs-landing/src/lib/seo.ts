@@ -37,7 +37,7 @@ export function buildLlmsTxt(input: LlmsTxtInput, siteUrl: string): string {
     '',
     `> ${input.summary}`,
     '',
-    ...input.details,
+    ...input.details.flatMap((paragraph, index) => (index === 0 ? [paragraph] : ['', paragraph])),
     '',
     '## Docs',
     '',
