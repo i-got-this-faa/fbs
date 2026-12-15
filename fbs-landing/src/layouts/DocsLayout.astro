@@ -7,6 +7,7 @@ import {
   getDocNeighbors,
   getDocSections,
   hrefForDoc,
+  navLabelForDoc,
   type DocHeading,
   type DocNavItem,
   type DocPage
@@ -38,7 +39,7 @@ const { prev, next } = getDocNeighbors(nav, doc.slug);
       >
         <span class="flex items-center gap-2 min-w-0">
           <span class="text-[var(--accent-color)] shrink-0">Docs //</span>
-          <span class="truncate">{doc.title}</span>
+          <span class="truncate">{navLabelForDoc(doc)}</span>
         </span>
         <span class="inline-flex items-center gap-1.5 shrink-0 border border-[var(--text-color)] px-2 py-1">
           <span>Index</span>
@@ -73,7 +74,7 @@ const { prev, next } = getDocNeighbors(nav, doc.slug);
                           : 'border-transparent text-[var(--text-color)] hover:border-[var(--text-color)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-text)]'
                       }`}
                     >
-                      {item.title}
+                      {navLabelForDoc(item)}
                     </a>
                   ))}
                 </div>
@@ -106,7 +107,7 @@ const { prev, next } = getDocNeighbors(nav, doc.slug);
                             : 'border-transparent text-[var(--text-color)] hover:border-[var(--text-color)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-text)]'
                         }`}
                       >
-                        {item.title}
+                        {navLabelForDoc(item)}
                       </a>
                     ))}
                   </div>
@@ -142,7 +143,7 @@ const { prev, next } = getDocNeighbors(nav, doc.slug);
                   <span>Previous</span>
                 </span>
                 <span class="mt-2 text-base font-bold uppercase leading-tight">
-                  {prev.title}
+                  {navLabelForDoc(prev)}
                 </span>
               </a>
             ) : (
@@ -159,7 +160,7 @@ const { prev, next } = getDocNeighbors(nav, doc.slug);
                   <Icon name="arrow-right" class="size-3.5" />
                 </span>
                 <span class="mt-2 text-base font-bold uppercase leading-tight">
-                  {next.title}
+                  {navLabelForDoc(next)}
                 </span>
               </a>
             )}

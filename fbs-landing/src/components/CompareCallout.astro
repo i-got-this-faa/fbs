@@ -1,0 +1,29 @@
+---
+import Icon from './Icon.astro';
+
+const comparisonHref = '/docs/minio-alternatives/';
+---
+<section id="compare" class="px-4 pb-24 md:px-8 md:pb-32 relative z-10">
+  <div class="b-grid">
+    <div class="col-span-12 md:col-span-8 md:col-start-5">
+      <article class="border-4 border-theme p-8 md:p-16">
+        <div class="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-(--accent-color)">
+          Compare
+        </div>
+        <h2 class="text-4xl md:text-6xl brutal-title mb-4">Leaving MinIO?</h2>
+        <p class="text-base md:text-lg max-w-none xl:max-w-3xl font-bold leading-relaxed opacity-75">
+          See how Fast Blob Storage compares with Garage, SeaweedFS, and RustFS on one VPS or homelab machine:
+          keeping your S3 SDK code, serving downloads from your own server, idle footprint, and what happens to an
+          interrupted upload. The comparison also says plainly where each alternative fits better.
+        </p>
+        <a
+          href={comparisonHref}
+          class="mt-8 inline-flex items-center gap-2 border-2 border-(--text-color) px-4 py-3 text-sm font-bold uppercase tracking-wider hover:bg-(--invert-bg) hover:text-(--invert-text) transition-colors"
+        >
+          <span>[ Read the comparison ]</span>
+          <Icon name="arrow-right" class="size-4" />
+        </a>
+      </article>
+    </div>
+  </div>
+</section>

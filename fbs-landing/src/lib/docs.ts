@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { renderDocMarkdown, type DocHeading } from './docsMarkdown';
+import type { SitePage } from './site';
 
 export type { DocHeading } from './docsMarkdown';
 
@@ -8,6 +9,7 @@ export type DocNavItem = {
   slug: string;
   title: string;
   description: string;
+  navLabel?: string;
 };
 
 export type DocPage = DocNavItem & {
@@ -36,6 +38,12 @@ const docMeta: Record<string, Omit<DocNavItem, 'slug'>> = {
   architecture: {
     title: 'Architecture',
     description: 'Runtime components, request routing, persistence, and consistency boundaries.'
+  },
+  'minio-alternatives': {
+    title: 'Leaving MinIO For One Server: Fast Blob Storage vs Garage, SeaweedFS And RustFS',
+    navLabel: 'MinIO Alternatives',
+    description:
+      'Fast Blob Storage compared with Garage, SeaweedFS, and RustFS on one VPS or homelab machine: S3 SDK code, egress, idle footprint, interrupted uploads, and where each fits better.'
   },
   quickstart: {
     title: 'Quickstart',
@@ -74,7 +82,7 @@ const docMeta: Record<string, Omit<DocNavItem, 'slug'>> = {
 const navSections: { title: string; slugs: string[] }[] = [
   {
     title: 'Getting Started',
-    slugs: ['README', 'quickstart', 'configuration', 'setup-and-authentication']
+    slugs: ['README', 'minio-alternatives', 'quickstart', 'configuration', 'setup-and-authentication']
   },
   {
     title: 'API Reference',
@@ -87,6 +95,18 @@ const navSections: { title: string; slugs: string[] }[] = [
 ];
 
 const navOrder = navSections.flatMap((section) => section.slugs);
+
+export function navLabelForDoc(item: DocNavItem): string {
+  return item.navLabel ?? item.title;
+}
+
+export function getDocSitePages(): SitePage[] {
+  return getDocNav().map((item) => ({
+    path: hrefForDoc(item.slug),
+    title: item.title,
+    description: item.description
+  }));
+}
 
 export function hrefForDoc(slug: string): string {
   return slug === 'README' ? '/docs/' : `/docs/${slug}/`;
