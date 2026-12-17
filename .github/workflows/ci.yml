@@ -287,6 +287,38 @@ jobs:
           cache-from: type=gha,scope=fbs
           cache-to: type=gha,mode=max,scope=fbs
 
+  docker-arm64:
+    name: Docker arm64 smoke (${{ matrix.target }})
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docker == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [fbs-core, fbs]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image without publishing
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: ${{ matrix.target }}
+          platforms: linux/arm64
+          push: false
+          cache-from: type=gha,scope=${{ matrix.target }}
+
   ci-gate:
     name: CI Gate
     if: always()
@@ -300,6 +332,7 @@ jobs:
       - fbs-cli
       - fbs-landing
       - docker
+      - docker-arm64
     runs-on: ubuntu-latest
     steps:
       - name: Verify all selected jobs passed
