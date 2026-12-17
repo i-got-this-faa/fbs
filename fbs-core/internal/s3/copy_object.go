@@ -9,6 +9,7 @@ import (
 
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
 type copyObjectResult struct {
@@ -50,7 +51,12 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 	if !h.ensureBucketAction(w, r, source.bucketName, iam.ActionGetObject, source.key, "") {
 		return
 	}
-	if !h.ensureBucketAction(w, r, destinationBucket, iam.ActionPutObject, destinationKey, "") {
+	bucket, ok := h.loadBucketForAction(w, r, destinationBucket, iam.ActionPutObject, destinationKey, "")
+	if !ok {
+		return
+	}
+	class, ok := requestDestinationClass(w, r, bucket)
+	if !ok {
 		return
 	}
 
@@ -78,7 +84,7 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	storagePath, size, err := h.Storage.Write(r.Context(), destinationBucket, destinationKey, sourceFile)
+	storagePath, size, err := storage.WriteForClass(r.Context(), h.Storage, class, destinationBucket, destinationKey, sourceFile)
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, destinationBucket, destinationKey, "")
 		return
@@ -97,16 +103,22 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	destinationObject := &metadata.Object{
-		ID:           h.newID(),
-		BucketName:   destinationBucket,
-		Key:          destinationKey,
-		Size:         size,
-		ETag:         sourceObject.ETag,
-		ContentType:  contentType,
-		StoragePath:  storagePath,
-		CreatedAt:    now,
-		UpdatedAt:    now,
-		UserMetadata: userMeta,
+		ID:                h.newID(),
+		BucketName:        destinationBucket,
+		Key:               destinationKey,
+		Size:              size,
+		ETag:              sourceObject.ETag,
+		ContentType:       contentType,
+		StorageClass:      class,
+		ChecksumCRC32:     sourceObject.ChecksumCRC32,
+		ChecksumCRC32C:    sourceObject.ChecksumCRC32C,
+		ChecksumCRC64NVME: sourceObject.ChecksumCRC64NVME,
+		ChecksumSHA1:      sourceObject.ChecksumSHA1,
+		ChecksumSHA256:    sourceObject.ChecksumSHA256,
+		StoragePath:       storagePath,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+		UserMetadata:      userMeta,
 	}
 	replacedPath, err := h.Objects.Replace(r.Context(), destinationObject, r.Header.Get("If-Match"), r.Header.Get("If-None-Match"))
 	if err != nil {

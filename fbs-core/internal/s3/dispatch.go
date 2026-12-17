@@ -4,6 +4,11 @@ import "net/http"
 
 func (h *ObjectHandlers) DispatchBucketGet(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
+	// A lifecycle operation is never an operation on the bucket itself.
+	if query.Has("lifecycle") {
+		h.bucketLifecycle(w, r)
+		return
+	}
 	switch {
 	case query.Has("acl"), query.Has("cors"), query.Has("policy"):
 		h.NotImplemented(w, r)
@@ -24,6 +29,11 @@ func (h *ObjectHandlers) DispatchBucketGet(w http.ResponseWriter, r *http.Reques
 
 func (h *ObjectHandlers) DispatchBucketPut(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
+	// A lifecycle operation is never an operation on the bucket itself.
+	if query.Has("lifecycle") {
+		h.bucketLifecycle(w, r)
+		return
+	}
 	if query.Has("acl") || query.Has("cors") || query.Has("policy") || query.Has("uploads") || query.Has("uploadId") {
 		h.NotImplemented(w, r)
 		return
@@ -46,6 +56,11 @@ func (h *ObjectHandlers) DispatchBucketPost(w http.ResponseWriter, r *http.Reque
 
 func (h *ObjectHandlers) DispatchBucketDelete(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
+	// A lifecycle operation is never an operation on the bucket itself.
+	if query.Has("lifecycle") {
+		h.bucketLifecycle(w, r)
+		return
+	}
 	switch {
 	case query.Has("cors"), query.Has("policy"), query.Has("uploads"), query.Has("uploadId"):
 		h.NotImplemented(w, r)

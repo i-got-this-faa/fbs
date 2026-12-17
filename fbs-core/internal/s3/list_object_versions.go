@@ -50,7 +50,7 @@ func (h *ObjectHandlers) ListObjectVersions(w http.ResponseWriter, r *http.Reque
 			LastModified: obj.UpdatedAt.Format(time.RFC3339),
 			ETag:         quoteETag(obj.ETag),
 			Size:         obj.Size,
-			StorageClass: "STANDARD",
+			StorageClass: obj.EffectiveStorageClass(),
 		})
 	}
 

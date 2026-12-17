@@ -102,7 +102,7 @@ func (c *Cache) Restore(ctx context.Context, item Item, days int, retrieve func(
 	c.pending[path] = true
 	go func() {
 		defer func() { c.mu.Lock(); delete(c.pending, path); c.mu.Unlock() }()
-		ctx, cancel := context.WithTimeout(ctx, 6*time.Hour)
+		ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
 		defer cancel()
 		src, err := retrieve(ctx)
 		if err != nil {

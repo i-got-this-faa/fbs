@@ -1,0 +1,101 @@
+package metadata
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/lifecycle"
+)
+
+type LifecycleRepository struct {
+	db    *sql.DB
+	cache *MetadataCache
+}
+
+func NewLifecycleRepository(db *sql.DB, cache *MetadataCache) *LifecycleRepository {
+	return &LifecycleRepository{db, cache}
+}
+func (s *LifecycleRepository) Put(ctx context.Context, b string, raw []byte) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO lifecycle_rules(bucket_name,document) VALUES(?,?) ON CONFLICT(bucket_name) DO UPDATE SET document=excluded.document`, b, raw)
+	return err
+}
+func (s *LifecycleRepository) Get(ctx context.Context, b string) ([]byte, error) {
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, "SELECT document FROM lifecycle_rules WHERE bucket_name=?", b).Scan(&raw)
+	return raw, err
+}
+func (s *LifecycleRepository) Delete(ctx context.Context, b string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM lifecycle_rules WHERE bucket_name=?", b)
+	return err
+}
+func (s *LifecycleRepository) Next(ctx context.Context, after string) (string, []byte, error) {
+	var b string
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, "SELECT bucket_name,document FROM lifecycle_rules WHERE bucket_name>? ORDER BY bucket_name LIMIT 1", after).Scan(&b, &raw)
+	return b, raw, err
+}
+
+type lifecycleSwap struct {
+	s        *LifecycleRepository
+	document []byte
+}
+
+func (s *LifecycleRepository) Publisher(raw []byte) lifecycle.Publisher { return lifecycleSwap{s, raw} }
+func (p lifecycleSwap) Swap(ctx context.Context, src lifecycle.Source, class, location string) (bool, error) {
+	defer p.s.cache.evictObject(src.Bucket, src.Key)
+	tx, err := p.s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE objects SET storage_path=?,storage_class=? WHERE bucket_name=? AND key=? AND id=? AND storage_path=? AND storage_class='STANDARD'
+ AND EXISTS(SELECT 1 FROM lifecycle_rules WHERE bucket_name=? AND document=?)`, location, class, src.Bucket, src.Key, src.Generation, src.Location, src.Bucket, p.document)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n != 1 {
+		return false, err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO lifecycle_garbage(storage_path) VALUES(?)", src.Location)
+	if err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// Reclaim uses immutable, unique object paths. Query reference state before
+// unlinking, never unlink a reused path, and retain a failed intent for retry.
+func (s *LifecycleRepository) Reclaim(ctx context.Context, remove func(context.Context, string) error) error {
+	var after string
+	for {
+		var p string
+		err := s.db.QueryRowContext(ctx, `SELECT storage_path FROM lifecycle_garbage WHERE storage_path>? ORDER BY storage_path LIMIT 1`, after).Scan(&p)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		after = p
+		var live bool
+		err = s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM objects WHERE storage_path=?)", p).Scan(&live)
+		if err != nil {
+			return err
+		}
+		if !live {
+			if err = remove(ctx, p); err != nil {
+				return err
+			}
+		}
+		if _, err = s.db.ExecContext(ctx, "DELETE FROM lifecycle_garbage WHERE storage_path=?", p); err != nil {
+			return err
+		}
+	}
+}
+
+func (s *LifecycleRepository) QueueGarbage(ctx context.Context, path string) error {
+	_, err := s.db.ExecContext(ctx, "INSERT OR IGNORE INTO lifecycle_garbage(storage_path) VALUES(?)", path)
+	return err
+}

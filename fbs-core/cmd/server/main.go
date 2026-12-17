@@ -37,7 +37,7 @@ func run(logger *slog.Logger) error {
 	}
 	defer db.Close()
 
-	store, err := storage.New(cfg.DataDir)
+	store, err := storage.NewConfigured(cfg.DataDir, cfg.NASConfig)
 	if err != nil {
 		return fmt.Errorf("initialize storage engine: %w", err)
 	}
@@ -58,6 +58,7 @@ func run(logger *slog.Logger) error {
 
 	cleanupCtx, cancelCleanup := context.WithCancel(context.Background())
 	defer cancelCleanup()
+	go app.objects.RunLifecycle(cleanupCtx, app.objects.Storage, logger)
 	go s3.StaleMultipartCleanup(cleanupCtx, app.multipartUploads, store, cfg.MultipartTTL, cfg.MultipartCleanupInterval, logger)
 	if app.driveTransfers != nil {
 		go app.driveTransfers.Cleanup(cleanupCtx, cfg.MultipartCleanupInterval, logger)

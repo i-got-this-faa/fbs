@@ -53,6 +53,7 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 	multipartRepo := metadata.NewMultipartUploadRepository(db)
 	shareLinkRepo := metadata.NewShareLinkRepository(db)
 
+	onlineTransitions := storage.HasDistinctTarget(store, "STANDARD", "STANDARD_IA")
 	drive, err := configuredDrive(cfg)
 	if err != nil {
 		return nil, err
@@ -62,19 +63,21 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 	}
 	app := &app{
 		objects: &s3.ObjectHandlers{
-			Users:            userRepo,
-			Buckets:          bucketRepo,
-			Objects:          objectRepo,
-			Activity:         activityRepo,
-			Grants:           grantRepo,
-			Authz:            s3.NewAuthzEvaluator(grantRepo),
-			Storage:          store,
-			Logger:           logger,
-			S3CacheControl:   cfg.S3CacheControl,
-			WriteTimeout:     cfg.WriteTimeout,
-			PublicReadSigner: publicReadSigner,
-			MultipartUploads: multipartRepo,
-			ShareLinks:       shareLinkRepo,
+			Lifecycle:         metadata.NewLifecycleRepository(db, cache),
+			OnlineTransitions: onlineTransitions,
+			Users:             userRepo,
+			Buckets:           bucketRepo,
+			Objects:           objectRepo,
+			Activity:          activityRepo,
+			Grants:            grantRepo,
+			Authz:             s3.NewAuthzEvaluator(grantRepo),
+			Storage:           store,
+			Logger:            logger,
+			S3CacheControl:    cfg.S3CacheControl,
+			WriteTimeout:      cfg.WriteTimeout,
+			PublicReadSigner:  publicReadSigner,
+			MultipartUploads:  multipartRepo,
+			ShareLinks:        shareLinkRepo,
 		},
 		management: &management.Handlers{
 			Management:       metadata.NewManagementRepository(db),
@@ -97,6 +100,12 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 		bootstrap:        metadata.NewBootstrapRepository(db),
 		multipartUploads: multipartRepo,
 	}
+	storageWithArchive, err := configureArchive(context.Background(), app.objects, store, cfg.DataDir, cfg.DevMode)
+	if err != nil {
+		return nil, err
+	}
+	app.objects.Storage = storageWithArchive
+	app.management.Storage = storageWithArchive
 	if drive != nil {
 		app.objects.Drive = drive
 		app.driveTransfers = &s3.DriveTransfers{

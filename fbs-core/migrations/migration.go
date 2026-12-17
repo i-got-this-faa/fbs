@@ -282,6 +282,35 @@ CREATE TABLE IF NOT EXISTS drive_uploads (
 CREATE INDEX IF NOT EXISTS idx_drive_uploads_expiry ON drive_uploads(expires_at);
 `,
 	},
+	{
+		version: 14,
+		name:    "persist object storage class",
+		run: func(tx *sql.Tx) error {
+			return addColumnIfMissing(tx, "objects", "storage_class", "TEXT", "'STANDARD'")
+		},
+	},
+	{
+		version: 15,
+		name:    "pin multipart placement and bucket default storage class",
+		run: func(tx *sql.Tx) error {
+			if err := addColumnIfMissing(tx, "buckets", "default_storage_class", "TEXT", "'STANDARD'"); err != nil {
+				return err
+			}
+			if err := addColumnIfMissing(tx, "multipart_uploads", "storage_class", "TEXT", "'STANDARD'"); err != nil {
+				return err
+			}
+			return addColumnIfMissing(tx, "multipart_uploads", "storage_target", "TEXT", "''")
+		},
+	},
+	{
+		version: 16,
+		name:    "online lifecycle transition rules and reclamation",
+		sql: `CREATE TABLE IF NOT EXISTS lifecycle_rules (
+		    bucket_name TEXT PRIMARY KEY REFERENCES buckets(name) ON DELETE CASCADE,
+		    document BLOB NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS lifecycle_garbage (storage_path TEXT PRIMARY KEY);`,
+	},
 }
 
 // validSQLIdentifier matches simple SQLite identifiers: letter/digit/underscore,

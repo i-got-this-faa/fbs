@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/archive"
 	"io"
 	"mime"
 	"net/http"
@@ -11,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/i-got-this-faa/fbs/fbs-core/internal/archive"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/gdrive"
 	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
@@ -99,6 +99,9 @@ func (h *ObjectHandlers) serveObject(w http.ResponseWriter, r *http.Request, obj
 
 func setObjectHeaders(w http.ResponseWriter, obj *metadata.Object, cacheControl, responseContentDisposition string) {
 	w.Header().Set("ETag", quoteETag(obj.ETag))
+	if class := obj.EffectiveStorageClass(); class != metadata.StorageClassStandard {
+		w.Header().Set(storageClassHeader, class)
+	}
 	w.Header().Set("Content-Length", strconv.FormatInt(obj.Size, 10))
 	w.Header().Set("Last-Modified", obj.UpdatedAt.UTC().Format(http.TimeFormat))
 	if obj.ContentType != "" {

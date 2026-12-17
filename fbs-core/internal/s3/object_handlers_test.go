@@ -31,6 +31,7 @@ import (
 )
 
 type objectTestEnv struct {
+	handlers         *ObjectHandlers
 	router           http.Handler
 	users            metadata.UserRepository
 	buckets          metadata.BucketRepository
@@ -78,7 +79,8 @@ func newObjectTestEnv(t *testing.T) objectTestEnv {
 		t.Fatalf("new storage: %v", err)
 	}
 
-	objectRepo := metadata.NewCachedObjectRepository(metadata.NewObjectRepository(db), metadata.NewMetadataCache(1024*1024))
+	cache := metadata.NewMetadataCache(1024 * 1024)
+	objectRepo := metadata.NewCachedObjectRepository(metadata.NewObjectRepository(db), cache)
 	now := time.Date(2026, 4, 30, 12, 0, 0, 0, time.UTC)
 	signer, err := publicread.NewSigner("12345678901234567890123456789012", func() time.Time { return now })
 	if err != nil {
@@ -88,6 +90,7 @@ func newObjectTestEnv(t *testing.T) objectTestEnv {
 	grantRepo := metadata.NewGrantRepository(db)
 	shareLinkRepo := metadata.NewShareLinkRepository(db)
 	handlers := &ObjectHandlers{
+		Lifecycle: metadata.NewLifecycleRepository(db, cache), OnlineTransitions: true,
 		Users:            userRepo,
 		Buckets:          bucketRepo,
 		Objects:          objectRepo,
@@ -118,6 +121,7 @@ func newObjectTestEnv(t *testing.T) objectTestEnv {
 	})
 
 	return objectTestEnv{
+		handlers:         handlers,
 		router:           router,
 		users:            userRepo,
 		buckets:          bucketRepo,

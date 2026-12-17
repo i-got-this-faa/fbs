@@ -31,15 +31,17 @@ func ParseRole(value string) (Role, error) {
 type Action string
 
 const (
-	ActionCreateBucket             Action = "s3:CreateBucket"
-	ActionDeleteBucket             Action = "s3:DeleteBucket"
-	ActionListBucket               Action = "s3:ListBucket"
-	ActionGetObject                Action = "s3:GetObject"
-	ActionRestoreObject            Action = "s3:RestoreObject"
-	ActionPutObject                Action = "s3:PutObject"
-	ActionDeleteObject             Action = "s3:DeleteObject"
-	ActionListMultipartUploadParts Action = "s3:ListMultipartUploadParts"
-	ActionAbortMultipartUpload     Action = "s3:AbortMultipartUpload"
+	ActionGetLifecycleConfiguration Action = "s3:GetLifecycleConfiguration"
+	ActionPutLifecycleConfiguration Action = "s3:PutLifecycleConfiguration"
+	ActionCreateBucket              Action = "s3:CreateBucket"
+	ActionDeleteBucket              Action = "s3:DeleteBucket"
+	ActionListBucket                Action = "s3:ListBucket"
+	ActionGetObject                 Action = "s3:GetObject"
+	ActionRestoreObject             Action = "s3:RestoreObject"
+	ActionPutObject                 Action = "s3:PutObject"
+	ActionDeleteObject              Action = "s3:DeleteObject"
+	ActionListMultipartUploadParts  Action = "s3:ListMultipartUploadParts"
+	ActionAbortMultipartUpload      Action = "s3:AbortMultipartUpload"
 )
 
 // ErrNotGrantable is returned when a value is not an action that a grant may hold.

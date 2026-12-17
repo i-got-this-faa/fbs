@@ -18,7 +18,11 @@ func (h *ObjectHandlers) archived(obj *metadata.Object) bool {
 }
 
 func archiveItem(obj *metadata.Object) archive.Item {
-	return archive.Item{Generation: obj.ID + "\x00" + obj.StoragePath, Size: obj.Size, SHA256: obj.ChecksumSHA256}
+	checksum := obj.ChecksumSHA256
+	if obj.IsMultipart {
+		checksum = ""
+	} // multipart checksum may be composite
+	return archive.Item{Generation: obj.ID + "\x00" + obj.StoragePath, Size: obj.Size, SHA256: checksum}
 }
 func (h *ObjectHandlers) setRestoreHeader(w http.ResponseWriter, obj *metadata.Object) {
 	if !h.archived(obj) || h.ArchiveCache == nil {
@@ -41,6 +45,16 @@ func (h *ObjectHandlers) RestoreObject(w http.ResponseWriter, r *http.Request) {
 	data, err := httpapi.ReadBody(w, r, 4096)
 	if err != nil {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
+		return
+	}
+	checks, err := newChecksumPipeline(r)
+	if err != nil {
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidDigest, messageInvalidDigest)
+		return
+	}
+	_, _ = checks.writer.Write(data)
+	if checks.Validate() != nil {
+		WriteS3Error(w, r, http.StatusBadRequest, codeBadDigest, messageBadDigest)
 		return
 	}
 	var req struct {

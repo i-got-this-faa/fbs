@@ -17,13 +17,19 @@ func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Re
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
 		return
 	}
-	if !h.ensureBucketAction(w, r, bucketName, iam.ActionPutObject, key, "") {
+	bucket, ok := h.loadBucketForAction(w, r, bucketName, iam.ActionPutObject, key, "")
+	if !ok {
 		return
 	}
 	if err := storage.ValidateKey(key); err != nil {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
 		return
 	}
+	class, ok := requestDestinationClass(w, r, bucket)
+	if !ok {
+		return
+	}
+	target := storage.TargetForClass(h.Storage, class)
 	contentType := strings.TrimSpace(r.Header.Get("Content-Type"))
 	if contentType == "" {
 		contentType = "application/octet-stream"
@@ -44,6 +50,8 @@ func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Re
 		BucketName:        bucketName,
 		Key:               key,
 		ContentType:       contentType,
+		StorageClass:      class,
+		StorageTarget:     target,
 		ChecksumAlgorithm: checksumAlgo,
 		Status:            metadata.MultipartUploadStatusActive,
 		CreatedAt:         h.now(),

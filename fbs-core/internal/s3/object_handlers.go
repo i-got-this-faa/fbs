@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/archive"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,7 +17,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/i-got-this-faa/fbs/fbs-core/internal/archive"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/authz"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
@@ -25,26 +25,30 @@ import (
 )
 
 type ObjectHandlers struct {
-	Users            metadata.UserRepository
-	Buckets          metadata.BucketRepository
-	Objects          metadata.ObjectRepository
-	Activity         metadata.ActivityRepository
-	MultipartUploads metadata.MultipartUploadRepository
-	Grants           metadata.GrantRepository
-	Authz            *authz.Evaluator
-	Storage          storage.DiskEngine
-	Now              func() time.Time
-	NewID            func() string
-	Logger           *slog.Logger
-	S3CacheControl   string
-	WriteTimeout     time.Duration // zero leaves the server's write deadline unchanged
-	PublicReadSigner *publicread.Signer
-	ShareLinks       metadata.ShareLinkRepository
-	Drive            driveObjectReader
-	ArchiveCache     *archive.Cache
-	ArchiveObject    func(*metadata.Object) bool
-	RetrieveArchive  func(context.Context, *metadata.Object) (io.ReadCloser, error)
-	MinPartSize      int64 // zero means default 5 MiB
+	Lifecycle         *metadata.LifecycleRepository
+	OnlineTransitions bool
+	Users             metadata.UserRepository
+	Buckets           metadata.BucketRepository
+	Objects           metadata.ObjectRepository
+	Activity          metadata.ActivityRepository
+	MultipartUploads  metadata.MultipartUploadRepository
+	Grants            metadata.GrantRepository
+	Authz             *authz.Evaluator
+	Storage           storage.DiskEngine
+	Now               func() time.Time
+	NewID             func() string
+	Logger            *slog.Logger
+	S3CacheControl    string
+	WriteTimeout      time.Duration // zero leaves the server's write deadline unchanged
+	PublicReadSigner  *publicread.Signer
+	ShareLinks        metadata.ShareLinkRepository
+	Drive             driveObjectReader
+	MinPartSize       int64 // zero means default 5 MiB
+
+	ArchiveCache    *archive.Cache
+	ArchiveObject   func(*metadata.Object) bool
+	StageArchive    func(context.Context, string, io.Reader, int64) error
+	RetrieveArchive func(context.Context, *metadata.Object) (io.ReadCloser, error)
 
 	uploadLocksMu sync.Mutex
 	uploadLocks   map[string]*uploadLock
@@ -107,7 +111,12 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
 		return
 	}
-	if !h.ensureBucketAction(w, r, bucketName, iam.ActionPutObject, key, "") {
+	bucket, ok := h.loadBucketForAction(w, r, bucketName, iam.ActionPutObject, key, "")
+	if !ok {
+		return
+	}
+	storageClass, ok := requestDestinationClass(w, r, bucket)
+	if !ok {
 		return
 	}
 
@@ -121,7 +130,7 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	storagePath, size, err := h.Storage.Write(r.Context(), bucketName, key, pipeline.Reader(r.Body))
+	storagePath, size, err := storage.WriteForClass(r.Context(), h.Storage, storageClass, bucketName, key, pipeline.Reader(r.Body))
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, bucketName, key, "")
 		return
@@ -147,6 +156,7 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		ETag:              pipeline.ETag(),
 		ContentType:       contentType,
 		StoragePath:       storagePath,
+		StorageClass:      storageClass,
 		CreatedAt:         now,
 		UpdatedAt:         now,
 		UserMetadata:      parseMetadataHeaders(r),
@@ -304,7 +314,7 @@ func (h *ObjectHandlers) GetObjectAttributes(w http.ResponseWriter, r *http.Requ
 		result.ObjectSize = &obj.Size
 	}
 	if requested["storageclass"] {
-		result.StorageClass = "STANDARD"
+		result.StorageClass = obj.EffectiveStorageClass()
 	}
 	result.ObjectParts = objectParts
 	result.Checksum = checksum

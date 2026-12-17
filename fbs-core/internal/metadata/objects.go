@@ -10,6 +10,11 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	StorageClassStandard   = "STANDARD"
+	StorageClassStandardIA = "STANDARD_IA"
+)
+
 type Object struct {
 	ID                string
 	BucketName        string
@@ -18,6 +23,7 @@ type Object struct {
 	ETag              string
 	ContentType       string
 	StoragePath       string
+	StorageClass      string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	IsMultipart       bool
@@ -28,6 +34,13 @@ type Object struct {
 	ChecksumSHA1      string
 	ChecksumSHA256    string
 	UserMetadata      map[string]string
+}
+
+func (o *Object) EffectiveStorageClass() string {
+	if o.StorageClass == "" {
+		return StorageClassStandard
+	}
+	return o.StorageClass
 }
 
 // DelimitedListEntry is one result row from ListDelimited. VirtualKey holds
@@ -82,9 +95,9 @@ type execer interface {
 func upsertObject(ctx context.Context, db execer, obj *Object) error {
 	const q = `
 		INSERT INTO objects (id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
-			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata)
+			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?)
+			?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(bucket_name, key) DO UPDATE SET
 			id = excluded.id,
 			size = excluded.size,
@@ -100,7 +113,8 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 			checksum_crc64nvme = excluded.checksum_crc64nvme,
 			checksum_sha1 = excluded.checksum_sha1,
 			checksum_sha256 = excluded.checksum_sha256,
-			user_metadata = excluded.user_metadata`
+			user_metadata = excluded.user_metadata,
+			storage_class = excluded.storage_class`
 
 	if obj.CreatedAt.IsZero() {
 		obj.CreatedAt = time.Now().UTC()
@@ -125,7 +139,7 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 		obj.IsMultipart, obj.PartsCount,
 		nullify(obj.ChecksumCRC32), nullify(obj.ChecksumCRC32C), nullify(obj.ChecksumCRC64NVME),
 		nullify(obj.ChecksumSHA1), nullify(obj.ChecksumSHA256),
-		metaStr,
+		metaStr, obj.EffectiveStorageClass(),
 	)
 	if err != nil {
 		return fmt.Errorf("create object: %w", err)
@@ -136,7 +150,7 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 func (r *sqliteObjectRepository) GetByKey(ctx context.Context, bucketName, key string) (*Object, error) {
 	const q = `
 		SELECT id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
-			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata
+			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class
 		FROM objects
 		WHERE bucket_name = ? AND key = ?`
 
@@ -150,7 +164,7 @@ func (r *sqliteObjectRepository) List(ctx context.Context, bucketName, prefix, s
 	}
 	q := `
 		SELECT id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
-			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata
+			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class
 		FROM objects
 		WHERE bucket_name = ? AND key > ?`
 	args := []any{bucketName, startAfter}
@@ -232,7 +246,7 @@ grouped AS (
   FROM v GROUP BY virtual_key
 )
 SELECT g.virtual_key, g.cursor_key, g.is_cp,
-       o.id, o.bucket_name, o.key, o.size, o.etag, o.content_type, o.storage_path, o.created_at, o.updated_at
+       o.id, o.bucket_name, o.key, o.size, o.etag, o.content_type, o.storage_path, o.created_at, o.updated_at, o.storage_class
 FROM grouped g
 LEFT JOIN objects o ON g.is_cp = 0 AND o.bucket_name = ? AND o.key = g.virtual_key
 WHERE g.virtual_key > ?
@@ -258,16 +272,16 @@ LIMIT ?`
 	var entries []DelimitedListEntry
 	for rows.Next() {
 		var (
-			virtualKey, cursorKey      string
-			isCp                       int
-			id, bName, key, etag       sql.NullString
-			contentType, storagePath   sql.NullString
-			createdAtStr, updatedAtStr sql.NullString
-			size                       sql.NullInt64
+			virtualKey, cursorKey           string
+			isCp                            int
+			id, bName, key, etag            sql.NullString
+			contentType, storagePath, class sql.NullString
+			createdAtStr, updatedAtStr      sql.NullString
+			size                            sql.NullInt64
 		)
 		if err := rows.Scan(
 			&virtualKey, &cursorKey, &isCp,
-			&id, &bName, &key, &size, &etag, &contentType, &storagePath, &createdAtStr, &updatedAtStr,
+			&id, &bName, &key, &size, &etag, &contentType, &storagePath, &createdAtStr, &updatedAtStr, &class,
 		); err != nil {
 			return nil, fmt.Errorf("list delimited objects scan: %w", err)
 		}
@@ -279,13 +293,14 @@ LIMIT ?`
 		}
 		if isCp == 0 {
 			obj := &Object{
-				ID:          id.String,
-				BucketName:  bName.String,
-				Key:         key.String,
-				Size:        size.Int64,
-				ETag:        etag.String,
-				ContentType: contentType.String,
-				StoragePath: storagePath.String,
+				ID:           id.String,
+				BucketName:   bName.String,
+				Key:          key.String,
+				Size:         size.Int64,
+				ETag:         etag.String,
+				ContentType:  contentType.String,
+				StoragePath:  storagePath.String,
+				StorageClass: class.String,
 			}
 			var parseErr error
 			obj.CreatedAt, parseErr = parseTimestamp(createdAtStr.String)
@@ -343,7 +358,7 @@ func scanObject(row rowScanner) (*Object, error) {
 	var csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256 sql.NullString
 
 	err := row.Scan(&o.ID, &o.BucketName, &o.Key, &o.Size, &o.ETag, &o.ContentType, &o.StoragePath, &createdAt, &updatedAt,
-		&o.IsMultipart, &o.PartsCount, &csCRC32, &csCRC32C, &csCRC64NVME, &csSHA1, &csSHA256, &metaStr)
+		&o.IsMultipart, &o.PartsCount, &csCRC32, &csCRC32C, &csCRC64NVME, &csSHA1, &csSHA256, &metaStr, &o.StorageClass)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrObjectNotFound
 	}
