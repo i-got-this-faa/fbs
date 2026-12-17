@@ -237,9 +237,13 @@ func (c *Cache) activeBytes() (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		if c.now().Before(info.ModTime()) {
-			used += info.Size()
+		if !c.now().Before(info.ModTime()) {
+			if err := os.Remove(filepath.Join(c.Dir, name)); err == nil || errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 		}
+		// A file whose unlink failed still occupies the volume.
+		used += info.Size()
 	}
 	return used, nil
 }

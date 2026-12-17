@@ -19,7 +19,10 @@ func (e *engine) Reconcile(ctx context.Context, knownObjects func(bucketName str
 		return err
 	}
 	defer root.Close()
+	return reconcileRoot(ctx, root, knownObjects)
+}
 
+func reconcileRoot(ctx context.Context, root *os.Root, knownObjects func(string) ([]string, error)) error {
 	if err := purgeTmp(ctx, root); err != nil {
 		return err
 	}

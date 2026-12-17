@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -41,8 +42,23 @@ func TestArchiveTransitionAndRestore(t *testing.T) {
 	if rr := env.do(t, http.MethodGet, obj, "", nil); rr.Code != 200 {
 		t.Fatal(rr.Code, rr.Body)
 	}
+	stale, err := h.Objects.GetByKey(t.Context(), env.bucket, "obj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale.IsMultipart = true
+	stale.PartsCount = 2
+	stale.ChecksumSHA256 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=-2"
+	if err := h.Objects.Create(t.Context(), stale); err != nil {
+		t.Fatal(err)
+	}
 	if err := h.transitionPass(context.Background(), env.storage, time.Now().AddDate(1, 0, 0)); err != nil {
 		t.Fatal(err)
+	}
+	head := httptest.NewRecorder()
+	h.serveObject(head, httptest.NewRequest(http.MethodHead, obj, nil), stale, "", "", mapAuthenticatedStorageReadError)
+	if head.Code != 200 || head.Header().Get("x-amz-storage-class") != "GLACIER" {
+		t.Fatalf("stale HEAD: %d %v", head.Code, head.Header())
 	}
 	testRead := func(code int) {
 		t.Helper()

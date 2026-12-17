@@ -23,7 +23,7 @@ type driveObjectReader interface {
 	Open(context.Context, string, int64, string) (io.ReadSeekCloser, error)
 }
 
-func (h *ObjectHandlers) openStoredObject(ctx context.Context, obj *metadata.Object) (io.ReadSeekCloser, error) {
+func (h *ObjectHandlers) openCurrentObject(ctx context.Context, obj *metadata.Object) (io.ReadSeekCloser, error) {
 	if h.archived(obj) {
 		if h.ArchiveCache == nil {
 			return nil, archive.ErrUnavailable
@@ -44,16 +44,27 @@ func (h *ObjectHandlers) openStoredObject(ctx context.Context, obj *metadata.Obj
 		}
 		return file, err
 	}
-	file, err := h.Storage.Open(ctx, obj.StoragePath)
+	return h.Storage.Open(ctx, obj.StoragePath)
+}
+func (h *ObjectHandlers) openStoredObject(ctx context.Context, obj *metadata.Object) (io.ReadSeekCloser, error) {
+	f, _, err := h.openStoredObjectWithMetadata(ctx, obj, false)
+	return f, err
+}
+
+func (h *ObjectHandlers) openStoredObjectWithMetadata(ctx context.Context, obj *metadata.Object, head bool) (io.ReadSeekCloser, *metadata.Object, error) {
+	file, err := h.openCurrentObject(ctx, obj)
 	if !errors.Is(err, storage.ErrNotFound) || h.Lifecycle == nil {
-		return file, err
+		return file, obj, err
 	}
-	// A transition changes backing paths without changing the generation.
 	current, lookupErr := h.Objects.GetByKey(ctx, obj.BucketName, obj.Key)
 	if lookupErr != nil || current.ID != obj.ID || current.StoragePath == obj.StoragePath {
-		return nil, err
+		return nil, obj, err
 	}
-	return h.Storage.Open(ctx, current.StoragePath)
+	if head && h.archived(current) {
+		return nil, current, nil
+	}
+	file, err = h.openCurrentObject(ctx, current)
+	return file, current, err
 }
 
 func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Request, bucketName, key string) (*metadata.Object, bool) {
@@ -93,7 +104,17 @@ func (h *ObjectHandlers) serveObject(w http.ResponseWriter, r *http.Request, obj
 			return
 		}
 	}
-	file, err := h.openStoredObject(r.Context(), obj)
+	file, current, err := h.openStoredObjectWithMetadata(r.Context(), obj, r.Method == http.MethodHead)
+	if current != obj && r.Method == http.MethodHead && h.archived(current) {
+		h.serveObject(w, r, current, cacheControl, responseContentDisposition, mapReadError)
+		return
+	}
+	if current != obj {
+		obj = current
+		if h.archived(obj) {
+			h.setRestoreHeader(w, obj)
+		}
+	}
 	if err != nil {
 		mapReadError(w, r, h, err, obj)
 		return

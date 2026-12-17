@@ -3,6 +3,7 @@ package s3
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -108,7 +109,7 @@ func (h *ObjectHandlers) archiveTransition(ctx context.Context, disk storage.Dis
 	if source.Size > 5_000_000_000 {
 		return nil
 	}
-	input, err := disk.Read(ctx, source.Location)
+	input, err := disk.Open(ctx, source.Location)
 	if err != nil {
 		return err
 	}
@@ -117,7 +118,18 @@ func (h *ObjectHandlers) archiveTransition(ctx context.Context, disk storage.Dis
 	if _, err = rand.Read(nonce[:]); err != nil {
 		return err
 	}
-	key := "fbs-archive/" + hex.EncodeToString(nonce[:])
+	digest := sha256.New()
+	n, err := io.Copy(digest, io.LimitReader(input, source.Size+1))
+	if err != nil {
+		return err
+	}
+	if n != source.Size {
+		return errors.New("archive source size changed during checksum calculation")
+	}
+	if _, err = input.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	key := "fbs-archive/" + hex.EncodeToString(nonce[:]) + "/" + hex.EncodeToString(digest.Sum(nil))
 	location := archive.Location(key)
 	// Record cleanup before staging. The lifecycle worker is single-threaded;
 	// reclaim only runs after staging/publication has settled.

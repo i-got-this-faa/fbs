@@ -46,6 +46,7 @@ type ObjectHandlers struct {
 	MinPartSize       int64 // zero means default 5 MiB
 
 	ArchiveCache    *archive.Cache
+	ArchiveChecksum func(context.Context, *metadata.Object) (string, error)
 	ArchiveObject   func(*metadata.Object) bool
 	StageArchive    func(context.Context, string, io.Reader, int64) error
 	RetrieveArchive func(context.Context, *metadata.Object) (io.ReadCloser, error)

@@ -18,10 +18,8 @@ func (h *ObjectHandlers) archived(obj *metadata.Object) bool {
 }
 
 func archiveItem(obj *metadata.Object) archive.Item {
-	checksum := obj.ChecksumSHA256
-	if obj.IsMultipart {
-		checksum = ""
-	} // multipart checksum may be composite
+	key, _ := archive.Key(obj.StoragePath)
+	checksum := archive.KeyChecksum(key)
 	return archive.Item{Generation: obj.StoragePath, Size: obj.Size, SHA256: checksum}
 }
 func (h *ObjectHandlers) setRestoreHeader(w http.ResponseWriter, obj *metadata.Object) {
@@ -88,7 +86,21 @@ func (h *ObjectHandlers) RestoreObject(w http.ResponseWriter, r *http.Request) {
 		WriteS3Error(w, r, http.StatusServiceUnavailable, "ServiceUnavailable", "Archive retrieval is unavailable.")
 		return
 	}
-	hit, err := h.ArchiveCache.Restore(context.WithoutCancel(r.Context()), archiveItem(obj), req.Days, func(ctx context.Context) (io.ReadCloser, error) {
+	item := archiveItem(obj)
+	if item.SHA256 == "" {
+		if h.ArchiveChecksum != nil {
+			item.SHA256, err = h.ArchiveChecksum(r.Context(), obj)
+		}
+		if err != nil || item.SHA256 == "" {
+			if err == nil {
+				err = archive.ErrUnavailable
+			}
+			h.logError("missing full-object archive checksum", err, bucket, key, obj.StoragePath)
+			WriteS3Error(w, r, http.StatusServiceUnavailable, "ServiceUnavailable", "Archive checksum is temporarily unavailable.")
+			return
+		}
+	}
+	hit, err := h.ArchiveCache.Restore(context.WithoutCancel(r.Context()), item, req.Days, func(ctx context.Context) (io.ReadCloser, error) {
 		current, err := h.Objects.GetByKey(ctx, bucket, key)
 		if err != nil {
 			return nil, err

@@ -93,3 +93,23 @@ func TestGlacierPutRequiresChecksumAcknowledgement(t *testing.T) {
 		t.Fatal("accepted incomplete source")
 	}
 }
+
+func TestLegacyArchiveUsesFullUploadChecksum(t *testing.T) {
+	sum := sha256.Sum256([]byte("archive"))
+	want := base64.StdEncoding.EncodeToString(sum[:])
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead || r.URL.Path != "/fixture/fbs-archive/legacy" || r.Header.Get("x-amz-checksum-mode") != "ENABLED" {
+			t.Error(r.Method, r.URL.Path, r.Header)
+		}
+		w.Header().Set("x-amz-storage-class", "GLACIER")
+		w.Header().Set("x-amz-checksum-sha256", want)
+		w.Header().Set("x-amz-checksum-type", "FULL_OBJECT")
+	}))
+	defer server.Close()
+	client := s3.NewFromConfig(aws.Config{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}}, func(o *s3.Options) { o.BaseEndpoint = aws.String(server.URL); o.UsePathStyle = true })
+	g := Glacier{Bucket: "fixture", Client: client}
+	got, err := g.Checksum(t.Context(), "fbs-archive/legacy")
+	if err != nil || got != want {
+		t.Fatal(got, err)
+	}
+}

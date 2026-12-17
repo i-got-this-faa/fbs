@@ -72,6 +72,10 @@ func configureArchive(ctx context.Context, objects *s3.ObjectHandlers, store sto
 		key, _ := archive.Key(o.StoragePath)
 		return backend.Retrieve(ctx, key)
 	}
+	objects.ArchiveChecksum = func(ctx context.Context, o *metadata.Object) (string, error) {
+		key, _ := archive.Key(o.StoragePath)
+		return backend.Checksum(ctx, key)
+	}
 	objects.StageArchive = func(ctx context.Context, key string, src io.Reader, size int64) error {
 		return backend.Store(ctx, key, src, size)
 	}

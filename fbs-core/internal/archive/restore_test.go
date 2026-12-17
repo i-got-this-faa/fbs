@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -108,5 +109,23 @@ func TestEvictReleasesRestoredBytesAndCancelsPending(t *testing.T) {
 	await()
 	if _, err := c.Open(item); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("removed object was republished: %v", err)
+	}
+}
+
+func TestAdmissionRemovesExpiredBytes(t *testing.T) {
+	c := &Cache{Dir: t.TempDir()}
+	path := c.path(Item{Generation: "expired"})
+	if err := os.WriteFile(path, []byte("expired"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := c.activeBytes(); err != nil || n != 0 {
+		t.Fatalf("expired bytes: %d %v", n, err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired copy still exists: %v", err)
 	}
 }

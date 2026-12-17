@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -93,6 +94,9 @@ func (g Glacier) Store(ctx context.Context, key string, src io.Reader, size int6
 		return err
 	}
 	checksum := base64.StdEncoding.EncodeToString(digest.Sum(nil))
+	if expected := KeyChecksum(key); expected != "" && expected != checksum {
+		return errors.New("archive source changed after checksum was recorded")
+	}
 	result, err := g.Client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(g.Bucket), Key: aws.String(key), Body: f,
 		ContentLength: aws.Int64(size), ChecksumSHA256: aws.String(checksum), StorageClass: types.StorageClassGlacier, IfNoneMatch: aws.String("*"),
@@ -115,3 +119,35 @@ const locationPrefix = "@glacier/"
 func Location(key string) string     { return locationPrefix + key }
 func Key(path string) (string, bool) { return strings.CutPrefix(path, locationPrefix) }
 func IsLocation(path string) bool    { _, ok := Key(path); return ok }
+
+// KeyChecksum returns the full-object SHA-256 bound to an immutable archive key.
+func KeyChecksum(key string) string {
+	_, suffix, ok := strings.Cut(key, "/")
+	if !ok {
+		return ""
+	}
+	_, digest, ok := strings.Cut(suffix, "/")
+	if !ok || len(digest) != sha256.Size*2 {
+		return ""
+	}
+	raw, err := hex.DecodeString(digest)
+	if err != nil {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(raw)
+}
+
+// Checksum reads the stored full-object upload checksum for legacy locations
+// created before checksums were encoded in archive keys.
+func (g Glacier) Checksum(ctx context.Context, key string) (string, error) {
+	out, err := g.Client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(g.Bucket), Key: aws.String(key), ChecksumMode: types.ChecksumModeEnabled})
+	if err != nil {
+		return "", err
+	}
+	value := aws.ToString(out.ChecksumSHA256)
+	data, err := base64.StdEncoding.DecodeString(value)
+	if err != nil || len(data) != sha256.Size || out.StorageClass != types.StorageClassGlacier || (out.ChecksumType != "" && out.ChecksumType != "FULL_OBJECT") {
+		return "", errors.New("legacy archive full-object SHA-256 is unavailable")
+	}
+	return value, nil
+}
