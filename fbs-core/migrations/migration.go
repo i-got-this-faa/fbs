@@ -310,7 +310,13 @@ CREATE INDEX IF NOT EXISTS idx_drive_uploads_expiry ON drive_uploads(expires_at)
 		    document BLOB NOT NULL
 		);
 		CREATE TABLE IF NOT EXISTS lifecycle_garbage (storage_path TEXT PRIMARY KEY);
-		CREATE INDEX IF NOT EXISTS idx_objects_storage_path ON objects(storage_path);`,
+		CREATE INDEX IF NOT EXISTS idx_objects_storage_path ON objects(storage_path);
+		CREATE TRIGGER IF NOT EXISTS queue_online_lifecycle_delete
+		AFTER DELETE ON objects FOR EACH ROW
+		WHEN OLD.storage_class = 'STANDARD_IA' AND OLD.storage_path NOT LIKE 'gdrive:%'
+		BEGIN
+		    INSERT OR IGNORE INTO lifecycle_garbage(storage_path) VALUES(OLD.storage_path);
+		END;`,
 	},
 }
 
