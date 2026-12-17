@@ -99,6 +99,26 @@ func TestEvictedCopyBlocksAdmissionUntilReaderCloses(t *testing.T) {
 	waitSettled(t, c, big)
 }
 
+func TestAdmissionCountsCopyItExpiresWhileHeldOpen(t *testing.T) {
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	c := &Cache{Dir: t.TempDir(), Now: func() time.Time { return now }}
+	item := Item{Generation: "held-past-expiry", Size: 4}
+	restoreAndWait(t, c, item, "data")
+	reader, err := c.Open(item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	now = now.Add(96 * time.Hour)
+	// Nothing has unlinked the expired copy yet; admission itself must do it
+	// and still count the bytes the reader holds.
+	big := Item{Generation: "big", Size: maxRestoreBytes - 3}
+	retrieve := func(context.Context) (io.ReadCloser, error) { return nil, errors.New("not retrieved in test") }
+	if _, err := c.Restore(t.Context(), big, 1, retrieve); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("restore admitted past a held expired copy: %v", err)
+	}
+}
+
 func TestRepublishedCopyIsChargedApartFromHeldOldCopy(t *testing.T) {
 	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	c := &Cache{Dir: t.TempDir(), Now: func() time.Time { return now }}

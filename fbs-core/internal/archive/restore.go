@@ -300,9 +300,6 @@ func (c *Cache) activeBytes() (int64, error) {
 	for _, n := range c.pending {
 		used += n
 	}
-	for held := range c.retired {
-		used += held.size
-	}
 	items, err := os.ReadDir(c.Dir)
 	if err != nil {
 		return 0, err
@@ -329,6 +326,11 @@ func (c *Cache) activeBytes() (int64, error) {
 		}
 		// A file whose unlink failed still occupies the volume.
 		used += info.Size()
+	}
+	// Count retired copies last so ones the scan above just unlinked while
+	// readers hold them open are included.
+	for held := range c.retired {
+		used += held.size
 	}
 	return used, nil
 }
