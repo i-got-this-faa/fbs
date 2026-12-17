@@ -30,6 +30,14 @@ type DiskEngine interface {
 }
 type engine struct {
 	dataDir string
+	mounted func() (*os.Root, error)
+}
+
+func (e *engine) openRoot() (*os.Root, error) {
+	if e.mounted != nil {
+		return e.mounted()
+	}
+	return os.OpenRoot(e.dataDir)
 }
 
 func New(dataDir string) (*engine, error) {

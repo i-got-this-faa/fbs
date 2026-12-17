@@ -42,6 +42,11 @@ func removeStaleUploads(ctx context.Context, uploads metadata.MultipartUploadRep
 }
 
 func removeStaleUpload(ctx context.Context, uploads metadata.MultipartUploadRepository, store storage.DiskEngine, upload metadata.MultipartUpload, logger *slog.Logger) {
+	target, err := storage.ForTarget(store, upload.StorageTarget)
+	if err != nil {
+		logger.Error("get stale upload storage target", "upload_id", upload.ID, "error", err)
+		return
+	}
 	claimed := upload.Status == metadata.MultipartUploadStatusActive
 	if claimed {
 		// Claim an active upload first so a concurrent part upload cannot race the delete.
@@ -66,7 +71,7 @@ func removeStaleUpload(ctx context.Context, uploads metadata.MultipartUploadRepo
 
 	cleanupCtx, cancel := withCleanupTimeout()
 	defer cancel()
-	if err := store.DeleteUploadParts(cleanupCtx, upload.ID); err != nil {
+	if err := target.DeleteUploadParts(cleanupCtx, upload.ID); err != nil {
 		logger.Error("delete stale upload parts", "upload_id", upload.ID, "error", err)
 	}
 }

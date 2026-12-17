@@ -295,3 +295,20 @@ INSERT INTO multipart_uploads (id, bucket_name, key) VALUES ('legacy', 'b', 'k')
 		t.Fatalf("legacy row = (%q, %q, %v), want defaults and a status timestamp", contentType, status, statusUpdatedAt)
 	}
 }
+
+func TestV14ExistingObjectDefaultsToStandard(t *testing.T) {
+	db := openTestDB(t)
+	if err := runMigrations(db, migrations[:13]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO objects(id,bucket_name,key,size,etag,storage_path) VALUES('id','bucket','key',0,'etag','path')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(db); err != nil {
+		t.Fatal(err)
+	}
+	var class string
+	if err := db.QueryRow("SELECT storage_class FROM objects WHERE id='id'").Scan(&class); err != nil || class != "STANDARD" {
+		t.Fatalf("class %q, err %v", class, err)
+	}
+}

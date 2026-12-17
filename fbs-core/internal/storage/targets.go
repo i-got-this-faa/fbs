@@ -1,0 +1,198 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// Target IDs are persistent; changing the class mapping only affects new writes.
+type nasConfig struct {
+	Targets map[string]struct {
+		Mount  string
+		Source string
+	}
+	Classes map[string]string
+}
+type targetDisk struct {
+	DiskEngine
+	targets map[string]*engine
+	classes map[string]string
+}
+
+var targetID = regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,62}$")
+
+const targetPrefix = "@nas/"
+
+func NewConfigured(dataDir, file string) (DiskEngine, error) {
+	local, err := New(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	root, err := filepath.EvalSymlinks(local.dataDir)
+	if err != nil {
+		return nil, err
+	}
+	if file == "" {
+		return &targetDisk{DiskEngine: local}, nil
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var cfg nasConfig
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
+		return nil, err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return nil, errors.New("unexpected data after NAS configuration")
+	}
+	r := &targetDisk{local, map[string]*engine{}, cfg.Classes}
+	mounts := map[string]bool{}
+	for id, v := range cfg.Targets {
+		if !targetID.MatchString(id) || v.Source == "" || !filepath.IsAbs(v.Mount) || v.Mount == "/" || filepath.Clean(v.Mount) != v.Mount || mounts[v.Mount] {
+			return nil, fmt.Errorf("invalid NAS target %q", id)
+		}
+		if root == v.Mount || strings.HasPrefix(root+"/", v.Mount+"/") || strings.HasPrefix(v.Mount+"/", strings.TrimSuffix(root, "/")+"/") {
+			return nil, fmt.Errorf("NAS mount and local data directory must not overlap")
+		}
+		mounts[v.Mount] = true
+		open, err := mountedData(id, v.Mount, v.Source)
+		if err != nil {
+			return nil, err
+		}
+		r.targets[id] = &engine{mounted: open}
+	}
+	for class, id := range r.classes {
+		if (class != "STANDARD" && class != "STANDARD_IA") || r.targets[id] == nil {
+			return nil, fmt.Errorf("invalid NAS mapping %q to %q", class, id)
+		}
+	}
+	return r, nil
+}
+
+// Underlying unwraps middleware for placement decisions without bypassing it for ordinary reads or deletes.
+func Underlying(d DiskEngine) DiskEngine {
+	if w, ok := d.(interface{ UnderlyingDisk() DiskEngine }); ok {
+		return w.UnderlyingDisk()
+	}
+	return d
+}
+func HasDistinctTarget(d DiskEngine, from, to string) bool {
+	td, ok := Underlying(d).(*targetDisk)
+	if !ok {
+		return false
+	}
+	if from == "" {
+		from = "STANDARD"
+	}
+	if to == "" {
+		to = "STANDARD"
+	}
+	return td.classes[from] != td.classes[to]
+}
+
+func WriteForClass(ctx context.Context, d DiskEngine, class, bucket, key string, r io.Reader) (string, int64, error) {
+	if d, ok := Underlying(d).(*targetDisk); ok {
+		if class == "" {
+			class = "STANDARD"
+		}
+		if id, ok := d.classes[class]; ok {
+			p, n, e := d.targets[id].Write(ctx, bucket, key, r)
+			if e != nil {
+				return "", 0, e
+			}
+			return targetPrefix + id + "/" + p, n, nil
+		}
+		return d.DiskEngine.Write(ctx, bucket, key, r)
+	}
+	return d.Write(ctx, bucket, key, r)
+}
+func (d *targetDisk) Write(ctx context.Context, b, k string, r io.Reader) (string, int64, error) {
+	return WriteForClass(ctx, d, "STANDARD", b, k, r)
+}
+func targetPath(p string) (string, string, error) {
+	tail, tagged := strings.CutPrefix(p, targetPrefix)
+	if !tagged {
+		return "", p, nil
+	}
+	id, inner, ok := strings.Cut(tail, "/")
+	if !ok || !targetID.MatchString(id) || !filepath.IsLocal(inner) || filepath.Clean(inner) != inner || inner == "." {
+		return "", "", fmt.Errorf("invalid NAS backing path")
+	}
+	return id, inner, nil
+}
+func (d *targetDisk) resolve(p string) (DiskEngine, string, error) {
+	id, p, e := targetPath(p)
+	if e != nil {
+		return nil, "", e
+	}
+	if id == "" {
+		return d.DiskEngine, p, nil
+	}
+	disk, ok := d.targets[id]
+	if !ok {
+		return nil, "", fmt.Errorf("NAS target %q not configured", id)
+	}
+	return disk, p, nil
+}
+func (d *targetDisk) Open(c context.Context, p string) (*os.File, error) {
+	disk, p, e := d.resolve(p)
+	if e != nil {
+		return nil, e
+	}
+	return disk.Open(c, p)
+}
+func (d *targetDisk) Read(c context.Context, p string) (io.ReadCloser, error) {
+	f, e := d.Open(c, p)
+	if e != nil {
+		return nil, e
+	}
+	return f, nil
+}
+func (d *targetDisk) Delete(c context.Context, p string) error {
+	disk, p, e := d.resolve(p)
+	if e != nil {
+		return e
+	}
+	return disk.Delete(c, p)
+}
+func (d *targetDisk) Reconcile(c context.Context, known func(string) ([]string, error)) error {
+	run := func(id string, disk DiskEngine) error {
+		return disk.Reconcile(c, func(bucket string) ([]string, error) {
+			paths, e := known(bucket)
+			if e != nil {
+				return nil, e
+			}
+			out := make([]string, 0, len(paths))
+			for _, p := range paths {
+				owner, inner, e := targetPath(p)
+				if e != nil {
+					return nil, e
+				}
+				if owner == id {
+					out = append(out, inner)
+				}
+			}
+			return out, nil
+		})
+	}
+	if e := run("", d.DiskEngine); e != nil {
+		return e
+	}
+	for id, disk := range d.targets {
+		if e := run(id, disk); e != nil {
+			return e
+		}
+	}
+	return nil
+}

@@ -224,7 +224,7 @@ func buildListBucketResult(bucketName string, params listObjectsV2Params, entrie
 			LastModified: entry.object.UpdatedAt.UTC().Format("2006-01-02T15:04:05.000Z"),
 			ETag:         quoteETag(entry.object.ETag),
 			Size:         entry.object.Size,
-			StorageClass: "STANDARD",
+			StorageClass: entry.object.EffectiveStorageClass(),
 		})
 	}
 

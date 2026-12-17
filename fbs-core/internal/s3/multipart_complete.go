@@ -9,6 +9,7 @@ import (
 	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
 var (
@@ -32,6 +33,10 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 		return
 	}
 	defer release()
+	store, ok := h.multipartStorage(w, r, upload)
+	if !ok {
+		return
+	}
 
 	var req CompleteMultipartUpload
 	payload, err := httpapi.ReadBody(w, r, 2<<20)
@@ -66,7 +71,7 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 		return
 	}
 
-	obj, ok := h.assembleUpload(w, r, upload, parts)
+	obj, ok := h.assembleUpload(w, r, store, upload, parts)
 	if !ok {
 		return
 	}
@@ -86,7 +91,7 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 	if replacedPath != "" && replacedPath != obj.StoragePath {
 		h.deleteStoredFile(replacedPath, "delete old object backing file after multipart complete", bucketName, key)
 	}
-	h.deleteUploadParts(uploadID, bucketName, key)
+	h.deleteUploadParts(store, uploadID, bucketName, key)
 
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(http.StatusOK)
@@ -101,7 +106,7 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 
 // assembleUpload concatenates the parts into a new backing file and returns
 // the object to commit. The file is removed if the object cannot be built.
-func (h *ObjectHandlers) assembleUpload(w http.ResponseWriter, r *http.Request, upload *metadata.MultipartUpload, parts []metadata.MultipartPart) (*metadata.Object, bool) {
+func (h *ObjectHandlers) assembleUpload(w http.ResponseWriter, r *http.Request, store storage.DiskEngine, upload *metadata.MultipartUpload, parts []metadata.MultipartPart) (*metadata.Object, bool) {
 	partPaths := make([]string, 0, len(parts))
 	partETags := make([]string, 0, len(parts))
 	for _, part := range parts {
@@ -109,7 +114,7 @@ func (h *ObjectHandlers) assembleUpload(w http.ResponseWriter, r *http.Request, 
 		partETags = append(partETags, part.ETag)
 	}
 
-	storagePath, size, err := h.Storage.AssembleParts(r.Context(), upload.BucketName, upload.Key, partPaths)
+	storagePath, size, err := store.AssembleParts(r.Context(), upload.BucketName, upload.Key, partPaths)
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, upload.BucketName, upload.Key, "")
 		return nil, false
@@ -134,6 +139,7 @@ func (h *ObjectHandlers) assembleUpload(w http.ResponseWriter, r *http.Request, 
 		Size:         size,
 		ETag:         etag,
 		ContentType:  contentType,
+		StorageClass: upload.StorageClass,
 		StoragePath:  storagePath,
 		CreatedAt:    now,
 		UpdatedAt:    now,

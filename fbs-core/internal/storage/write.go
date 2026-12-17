@@ -21,7 +21,7 @@ func (e *engine) Write(ctx context.Context, bucketName, key string, r io.Reader)
 	if err := validateObjectPath(bucketName, key); err != nil {
 		return "", 0, err
 	}
-	root, err := os.OpenRoot(e.dataDir)
+	root, err := e.openRoot()
 	if err != nil {
 		return "", 0, err
 	}
@@ -49,7 +49,7 @@ func (e *engine) WritePart(ctx context.Context, uploadID string, partNumber int,
 		return "", 0, err
 	}
 
-	root, err := os.OpenRoot(e.dataDir)
+	root, err := e.openRoot()
 	if err != nil {
 		return "", 0, err
 	}
@@ -85,7 +85,7 @@ func (e *engine) AssembleParts(ctx context.Context, bucketName, key string, part
 	if err := validateObjectPath(bucketName, key); err != nil {
 		return "", 0, err
 	}
-	root, err := os.OpenRoot(e.dataDir)
+	root, err := e.openRoot()
 	if err != nil {
 		return "", 0, err
 	}

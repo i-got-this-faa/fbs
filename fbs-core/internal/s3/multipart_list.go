@@ -50,7 +50,7 @@ func (h *ObjectHandlers) ListMultipartUploads(w http.ResponseWriter, r *http.Req
 			UploadID:     u.ID,
 			Initiator:    Owner{ID: "anonymous", DisplayName: "anonymous"},
 			Owner:        Owner{ID: "anonymous", DisplayName: "anonymous"},
-			StorageClass: "STANDARD",
+			StorageClass: u.StorageClass,
 			Initiated:    u.CreatedAt.Format(time.RFC3339),
 		})
 	}
@@ -78,7 +78,8 @@ func (h *ObjectHandlers) ListParts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := h.loadUpload(w, r, uploadID, bucketName, key); !ok {
+	upload, ok := h.loadUpload(w, r, uploadID, bucketName, key)
+	if !ok {
 		return
 	}
 
@@ -134,7 +135,7 @@ func (h *ObjectHandlers) ListParts(w http.ResponseWriter, r *http.Request) {
 		UploadID:             uploadID,
 		Initiator:            Owner{ID: "anonymous", DisplayName: "anonymous"},
 		Owner:                Owner{ID: "anonymous", DisplayName: "anonymous"},
-		StorageClass:         "STANDARD",
+		StorageClass:         upload.StorageClass,
 		PartNumberMarker:     partNumberMarker,
 		NextPartNumberMarker: nextMarker,
 		MaxParts:             maxParts,
