@@ -24,6 +24,7 @@ jobs:
       fbs_cli: ${{ steps.scope.outputs.fbs_cli }}
       fbs_landing: ${{ steps.scope.outputs.fbs_landing }}
       docker: ${{ steps.scope.outputs.docker }}
+      docker_arm64: ${{ steps.scope.outputs.docker_arm64 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -290,7 +291,7 @@ jobs:
   docker-arm64:
     name: Docker arm64 smoke (${{ matrix.target }})
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docker == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docker_arm64 == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
