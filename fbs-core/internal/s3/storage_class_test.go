@@ -12,12 +12,24 @@ import (
 func TestStorageClassOnWire(t *testing.T) {
 	env := newSigV4S3TestEnv(t)
 	path := "/" + env.bucket + "/tiered"
+	const payload = "original object"
+	const attrsHeader = "x-amz-object-attributes"
 	do := func(method, path, class string, status int) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, path, strings.NewReader(""))
+		body := ""
+		if method == "PUT" {
+			body = payload
+			if status != 200 {
+				body = "replacement"
+			}
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Host = "localhost:9000"
-		if class != "" {
+		if req.URL.Query().Has("attributes") {
+			req.Header.Set(attrsHeader, "StorageClass")
+			auth.SignRequest(req, env.sigv4.AccessKeyID, env.sigv4.SecretKey, "us-east-1", "s3", []string{"host", "x-amz-date", attrsHeader}, auth.EmptyStringHash)
+		} else if class != "" {
 			req.Header.Set(storageClassHeader, class)
-			auth.SignRequest(req, env.sigv4.AccessKeyID, env.sigv4.SecretKey, "us-east-1", "s3", []string{"host", "x-amz-date", storageClassHeader}, auth.EmptyStringHash)
+			auth.SignRequest(req, env.sigv4.AccessKeyID, env.sigv4.SecretKey, "us-east-1", "s3", []string{"host", "x-amz-date", storageClassHeader}, hexSHA256(body))
 		} else {
 			auth.PresignRequest(req, env.sigv4.AccessKeyID, env.sigv4.SecretKey, "us-east-1", "s3", time.Hour, time.Now().UTC())
 		}
@@ -40,14 +52,30 @@ func TestStorageClassOnWire(t *testing.T) {
 				t.Fatalf("%s class %q, want %q", method, got, want)
 			}
 		}
-		for _, q := range []string{"?list-type=2", "?delimiter=/"} {
+		attr := do("GET", path+"?attributes", "", 200)
+		if !strings.Contains(attr.Body.String(), "<StorageClass>"+tc.want+"</StorageClass>") {
+			t.Fatalf("attributes: %s", attr.Body.String())
+		}
+		for _, q := range []string{"?list-type=2", "?delimiter=/", "?versions"} {
 			rr := do("GET", "/"+env.bucket+q, "", 200)
 			if !strings.Contains(rr.Body.String(), "<StorageClass>"+tc.want+"</StorageClass>") {
 				t.Fatalf("list: %s", rr.Body.String())
 			}
 		}
 	}
-	if rr := do("PUT", path+"?x-amz-storage-class=GLACIER", "", 400); !strings.Contains(rr.Body.String(), "InvalidStorageClass") {
-		t.Fatalf("error: %s", rr.Body.String())
+	do("PUT", path, "STANDARD_IA", 200)
+	for _, query := range []string{
+		"?x-amz-storage-class=GLACIER",
+		"?x-amz-storage-class=STANDARD_IA&x-amz-storage-class=STANDARD_IA",
+		"?x-amz-storage-class=STANDARD&x-amz-storage-class=STANDARD_IA",
+	} {
+		rr := do("PUT", path+query, "", 400)
+		if !strings.Contains(rr.Body.String(), "InvalidStorageClass") {
+			t.Fatalf("error: %s", rr.Body.String())
+		}
+		read := do("GET", path, "", 200)
+		if read.Header().Get(storageClassHeader) != "STANDARD_IA" || read.Body.String() != payload {
+			t.Fatalf("rejected PUT changed existing object: headers %v, body %q", read.Header(), read.Body.String())
+		}
 	}
 }

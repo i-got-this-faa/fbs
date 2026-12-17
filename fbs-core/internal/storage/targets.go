@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -174,8 +175,61 @@ func (d *targetDisk) Delete(c context.Context, p string) error {
 	return disk.Delete(c, p)
 }
 func (d *targetDisk) Reconcile(c context.Context, known func(string) ([]string, error)) error {
-	run := func(id string, disk DiskEngine) error {
-		return disk.Reconcile(c, func(bucket string) ([]string, error) {
+	engines := map[string]*engine{"": d.DiskEngine.(*engine)}
+	for id, disk := range d.targets {
+		engines[id] = disk
+	}
+	roots := make(map[string]*os.Root, len(engines))
+	infos := make(map[string]os.FileInfo, len(engines))
+	for id, disk := range engines {
+		root, err := disk.openRoot()
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		info, err := root.Stat(".")
+		if err != nil {
+			return err
+		}
+		for other, seen := range infos {
+			if os.SameFile(info, seen) {
+				return fmt.Errorf("storage targets %q and %q use the same backing directory", other, id)
+			}
+		}
+		roots[id], infos[id] = root, info
+	}
+	// Directory identities also catch another target nested below an aliased
+	// parent, even when the configured paths have no common prefix.
+	if len(roots) > 1 {
+		for id, root := range roots {
+			if err := fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if err := c.Err(); err != nil {
+					return err
+				}
+				if path == "." || !entry.IsDir() {
+					return nil
+				}
+				info, err := entry.Info()
+				if err != nil {
+					return err
+				}
+				for other, seen := range infos {
+					if os.SameFile(info, seen) {
+						return fmt.Errorf("storage target %q contains backing directory of target %q", id, other)
+					}
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	// Reconcile through the verified handles rather than reopening the paths.
+	run := func(id string, root *os.Root) error {
+		return reconcileRoot(c, root, func(bucket string) ([]string, error) {
 			paths, e := known(bucket)
 			if e != nil {
 				return nil, e
@@ -193,11 +247,14 @@ func (d *targetDisk) Reconcile(c context.Context, known func(string) ([]string, 
 			return out, nil
 		})
 	}
-	if e := run("", d.DiskEngine); e != nil {
+	if e := run("", roots[""]); e != nil {
 		return e
 	}
-	for id, disk := range d.targets {
-		if e := run(id, disk); e != nil {
+	for id, root := range roots {
+		if id == "" {
+			continue
+		}
+		if e := run(id, root); e != nil {
 			return e
 		}
 	}
