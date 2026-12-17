@@ -13,12 +13,13 @@ import (
 
 const Namespace = "http://s3.amazonaws.com/doc/2006-03-01/"
 const OnlineClass = "STANDARD_IA"
+const ArchiveClass = "GLACIER"
 
 var ErrUnsupported = errors.New("unsupported lifecycle rule")
 
 type Rule struct {
-	ID, Prefix, Status string
-	Days               int
+	ID, Prefix, Status, Class string
+	Days                      int
 }
 
 func (r Rule) Eligible(key string, size int64, modified, now time.Time) bool {
@@ -96,15 +97,15 @@ func Parse(body []byte) (Rule, error) {
 			return Rule{}, ErrUnsupported
 		}
 	}
-	if len(path) != 0 || !seen["LifecycleConfiguration/Rule"] || seen["Rule/Filter"] && seen["Rule/Prefix"] || !seen["Transition/Days"] || values["StorageClass"] != OnlineClass || len(values["ID"]) > 255 || len(values["Prefix"]) > 1024 {
+	if len(path) != 0 || !seen["LifecycleConfiguration/Rule"] || seen["Rule/Filter"] && seen["Rule/Prefix"] || !seen["Transition/Days"] || (values["StorageClass"] != OnlineClass && values["StorageClass"] != ArchiveClass) || len(values["ID"]) > 255 || len(values["Prefix"]) > 1024 {
 		return Rule{}, ErrUnsupported
 	}
 	if values["Status"] != "Enabled" && values["Status"] != "Disabled" {
 		return Rule{}, ErrUnsupported
 	}
 	days, err := strconv.Atoi(values["Days"])
-	if err != nil || days < 30 || days > 36500 {
-		return Rule{}, fmt.Errorf("%w: STANDARD_IA transition Days must be 30..36500", ErrUnsupported)
+	if err != nil || days < 0 || (values["StorageClass"] == OnlineClass && days < 30) || days > 36500 {
+		return Rule{}, fmt.Errorf("%w: unsupported Days for requested transition class", ErrUnsupported)
 	}
-	return Rule{values["ID"], values["Prefix"], values["Status"], days}, nil
+	return Rule{values["ID"], values["Prefix"], values["Status"], values["StorageClass"], days}, nil
 }

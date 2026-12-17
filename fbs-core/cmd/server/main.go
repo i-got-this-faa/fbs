@@ -58,7 +58,7 @@ func run(logger *slog.Logger) error {
 
 	cleanupCtx, cancelCleanup := context.WithCancel(context.Background())
 	defer cancelCleanup()
-	go app.objects.RunLifecycle(cleanupCtx, store, logger)
+	go app.objects.RunLifecycle(cleanupCtx, app.objects.Storage, logger)
 	go s3.StaleMultipartCleanup(cleanupCtx, app.multipartUploads, store, cfg.MultipartTTL, cfg.MultipartCleanupInterval, logger)
 	if app.driveTransfers != nil {
 		go app.driveTransfers.Cleanup(cleanupCtx, cfg.MultipartCleanupInterval, logger)

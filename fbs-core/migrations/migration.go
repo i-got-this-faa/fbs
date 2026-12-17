@@ -318,6 +318,25 @@ CREATE INDEX IF NOT EXISTS idx_drive_uploads_expiry ON drive_uploads(expires_at)
 		    INSERT OR IGNORE INTO lifecycle_garbage(storage_path) VALUES(OLD.storage_path);
 		END;`,
 	},
+	{
+		version: 17,
+		name:    "durably reclaim displaced remote storage objects",
+		sql: `
+CREATE TRIGGER IF NOT EXISTS enqueue_remote_object_after_delete
+AFTER DELETE ON objects
+WHEN OLD.storage_path GLOB '@glacier/*' OR OLD.storage_path GLOB '@nas/*'
+BEGIN
+    INSERT OR IGNORE INTO lifecycle_garbage(storage_path) VALUES(OLD.storage_path);
+END;
+CREATE TRIGGER IF NOT EXISTS enqueue_remote_object_after_replace
+AFTER UPDATE OF storage_path ON objects
+WHEN OLD.storage_path <> NEW.storage_path
+ AND (OLD.storage_path GLOB '@glacier/*' OR OLD.storage_path GLOB '@nas/*')
+BEGIN
+    INSERT OR IGNORE INTO lifecycle_garbage(storage_path) VALUES(OLD.storage_path);
+END;
+`,
+	},
 }
 
 // validSQLIdentifier matches simple SQLite identifiers: letter/digit/underscore,

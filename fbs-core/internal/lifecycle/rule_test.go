@@ -18,7 +18,7 @@ func TestPrefixAndAge(t *testing.T) {
 	if !r.Eligible("logs/a", 131072, modified, due) || r.Eligible("logs/a", 131072, modified, due.Add(-1)) || r.Eligible("other/a", 131072, modified, due) || r.Eligible("logs/a", 131071, modified, due) {
 		t.Fatal("incorrect transition eligibility")
 	}
-	for _, body := range []string{strings.Replace(sampleRule, "<Prefix>logs/</Prefix>", "<Tag><Key>a</Key></Tag>", 1), strings.Replace(sampleRule, "STANDARD_IA", "GLACIER", 1), strings.Replace(sampleRule, "</Rule>", "<Expiration><Days>60</Days></Expiration></Rule>", 1), sampleRule + sampleRule} {
+	for _, body := range []string{strings.Replace(sampleRule, "<Prefix>logs/</Prefix>", "<Tag><Key>a</Key></Tag>", 1), strings.Replace(sampleRule, "STANDARD_IA", "DEEP_ARCHIVE", 1), strings.Replace(sampleRule, "</Rule>", "<Expiration><Days>60</Days></Expiration></Rule>", 1), sampleRule + sampleRule} {
 		if _, e := Parse([]byte(body)); e == nil {
 			t.Fatalf("unsupported rule accepted: %s", body)
 		}

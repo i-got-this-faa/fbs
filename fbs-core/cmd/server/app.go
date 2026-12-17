@@ -100,6 +100,12 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 		bootstrap:        metadata.NewBootstrapRepository(db),
 		multipartUploads: multipartRepo,
 	}
+	storageWithArchive, err := configureArchive(context.Background(), app.objects, store, cfg.DataDir, cfg.DevMode)
+	if err != nil {
+		return nil, err
+	}
+	app.objects.Storage = storageWithArchive
+	app.management.Storage = storageWithArchive
 	if drive != nil {
 		app.objects.Drive = drive
 		app.driveTransfers = &s3.DriveTransfers{

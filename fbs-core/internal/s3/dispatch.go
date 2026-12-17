@@ -146,6 +146,10 @@ func (h *ObjectHandlers) DispatchPut(w http.ResponseWriter, r *http.Request) {
 // DispatchPost routes POST requests to either CreateMultipartUpload or CompleteMultipartUpload.
 func (h *ObjectHandlers) DispatchPost(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	if q.Has("restore") {
+		h.RestoreObject(w, r)
+		return
+	}
 	if q.Has("uploads") {
 		h.CreateMultipartUpload(w, r)
 		return

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/archive"
 	"io"
 	"mime"
 	"net/http"
@@ -22,7 +23,17 @@ type driveObjectReader interface {
 	Open(context.Context, string, int64, string) (io.ReadSeekCloser, error)
 }
 
-func (h *ObjectHandlers) openStoredObject(ctx context.Context, obj *metadata.Object) (io.ReadSeekCloser, error) {
+func (h *ObjectHandlers) openCurrentObject(ctx context.Context, obj *metadata.Object) (io.ReadSeekCloser, error) {
+	if h.archived(obj) {
+		if h.ArchiveCache == nil {
+			return nil, archive.ErrUnavailable
+		}
+		f, err := h.ArchiveCache.Open(archiveItem(obj))
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
+	}
 	if id, ok := strings.CutPrefix(obj.StoragePath, metadata.DrivePathPrefix); ok {
 		if h.Drive == nil {
 			return nil, errors.New("storage on Google Drive is unavailable")
@@ -33,16 +44,27 @@ func (h *ObjectHandlers) openStoredObject(ctx context.Context, obj *metadata.Obj
 		}
 		return file, err
 	}
-	file, err := h.Storage.Open(ctx, obj.StoragePath)
+	return h.Storage.Open(ctx, obj.StoragePath)
+}
+func (h *ObjectHandlers) openStoredObject(ctx context.Context, obj *metadata.Object) (io.ReadSeekCloser, error) {
+	f, _, err := h.openStoredObjectWithMetadata(ctx, obj, false)
+	return f, err
+}
+
+func (h *ObjectHandlers) openStoredObjectWithMetadata(ctx context.Context, obj *metadata.Object, head bool) (io.ReadSeekCloser, *metadata.Object, error) {
+	file, err := h.openCurrentObject(ctx, obj)
 	if !errors.Is(err, storage.ErrNotFound) || h.Lifecycle == nil {
-		return file, err
+		return file, obj, err
 	}
-	// A transition changes backing paths without changing the generation.
 	current, lookupErr := h.Objects.GetByKey(ctx, obj.BucketName, obj.Key)
 	if lookupErr != nil || current.ID != obj.ID || current.StoragePath == obj.StoragePath {
-		return nil, err
+		return nil, obj, err
 	}
-	return h.Storage.Open(ctx, current.StoragePath)
+	if head && h.archived(current) {
+		return nil, current, nil
+	}
+	file, err = h.openCurrentObject(ctx, current)
+	return file, current, err
 }
 
 func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Request, bucketName, key string) (*metadata.Object, bool) {
@@ -71,7 +93,28 @@ func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Reques
 type storageReadErrorMapper func(http.ResponseWriter, *http.Request, *ObjectHandlers, error, *metadata.Object)
 
 func (h *ObjectHandlers) serveObject(w http.ResponseWriter, r *http.Request, obj *metadata.Object, cacheControl, responseContentDisposition string, mapReadError storageReadErrorMapper) {
-	file, err := h.openStoredObject(r.Context(), obj)
+	if h.archived(obj) {
+		h.setRestoreHeader(w, obj)
+		if r.Method == http.MethodHead {
+			setObjectHeaders(w, obj, cacheControl, responseContentDisposition)
+			if w.Header().Get("Content-Type") == "" {
+				w.Header().Set("Content-Type", "application/octet-stream")
+			}
+			http.ServeContent(w, r, obj.Key, obj.UpdatedAt.UTC(), io.NewSectionReader(nil, 0, obj.Size))
+			return
+		}
+	}
+	file, current, err := h.openStoredObjectWithMetadata(r.Context(), obj, r.Method == http.MethodHead)
+	if current != obj && r.Method == http.MethodHead && h.archived(current) {
+		h.serveObject(w, r, current, cacheControl, responseContentDisposition, mapReadError)
+		return
+	}
+	if current != obj {
+		obj = current
+		if h.archived(obj) {
+			h.setRestoreHeader(w, obj)
+		}
+	}
 	if err != nil {
 		mapReadError(w, r, h, err, obj)
 		return
@@ -141,6 +184,10 @@ func requestedResponseContentDisposition(w http.ResponseWriter, r *http.Request)
 }
 
 func mapAuthenticatedStorageReadError(w http.ResponseWriter, r *http.Request, h *ObjectHandlers, err error, obj *metadata.Object) {
+	if errors.Is(err, archive.ErrUnavailable) {
+		writeInvalidArchiveState(w, r)
+		return
+	}
 	if errors.Is(err, storage.ErrNotFound) {
 		h.logError("object metadata exists but backing file is missing", err, obj.BucketName, obj.Key, obj.StoragePath)
 		WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
@@ -220,6 +267,10 @@ func (h *ObjectHandlers) publicCacheControl(r *http.Request) string {
 }
 
 func mapPublicStorageReadError(w http.ResponseWriter, r *http.Request, h *ObjectHandlers, err error, obj *metadata.Object) {
+	if errors.Is(err, archive.ErrUnavailable) {
+		writeInvalidArchiveState(w, r)
+		return
+	}
 	if errors.Is(err, storage.ErrNotFound) {
 		h.logError("public object metadata exists but backing file is missing", err, obj.BucketName, obj.Key, obj.StoragePath)
 		writePublicReadError(w, http.StatusInternalServerError)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/archive"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
@@ -226,6 +227,10 @@ func (h *ObjectHandlers) openCopySource(w http.ResponseWriter, r *http.Request, 
 
 	sourceFile, err := h.openStoredObject(r.Context(), sourceObject)
 	if err != nil {
+		if errors.Is(err, archive.ErrUnavailable) {
+			writeInvalidArchiveState(w, r)
+			return nil, nil, false
+		}
 		h.logError("open source object for copy part", err, source.bucketName, source.key, sourceObject.StoragePath)
 		if errors.Is(err, storage.ErrNotFound) {
 			WriteS3Error(w, r, http.StatusNotFound, codeNoSuchKey, messageNoSuchKey)

@@ -1,9 +1,12 @@
 package s3
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/archive"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -41,6 +44,12 @@ type ObjectHandlers struct {
 	ShareLinks        metadata.ShareLinkRepository
 	Drive             driveObjectReader
 	MinPartSize       int64 // zero means default 5 MiB
+
+	ArchiveCache    *archive.Cache
+	ArchiveChecksum func(context.Context, *metadata.Object) (string, error)
+	ArchiveObject   func(*metadata.Object) bool
+	StageArchive    func(context.Context, string, io.Reader, int64) error
+	RetrieveArchive func(context.Context, *metadata.Object) (io.ReadCloser, error)
 
 	uploadLocksMu sync.Mutex
 	uploadLocks   map[string]*uploadLock

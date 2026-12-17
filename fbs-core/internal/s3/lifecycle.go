@@ -28,7 +28,7 @@ func (h *ObjectHandlers) bucketLifecycle(w http.ResponseWriter, r *http.Request)
 	var err error
 	switch r.Method {
 	case http.MethodPut:
-		if !h.OnlineTransitions {
+		if !h.OnlineTransitions && h.StageArchive == nil {
 			WriteS3Error(w, r, 400, codeInvalidRequest, "Configure distinct STANDARD and STANDARD_IA storage targets before setting a transition.")
 			return
 		}
@@ -56,12 +56,17 @@ func (h *ObjectHandlers) bucketLifecycle(w http.ResponseWriter, r *http.Request)
 			WriteS3Error(w, r, 400, codeBadDigest, messageBadDigest)
 			return
 		}
-		if _, e = lifecycle.Parse(raw); e != nil {
+		rule, e := lifecycle.Parse(raw)
+		if e != nil {
 			if errors.Is(e, lifecycle.ErrUnsupported) {
 				WriteS3Error(w, r, 400, codeInvalidRequest, e.Error())
 			} else {
 				WriteS3Error(w, r, 400, codeMalformedXML, messageMalformedXML)
 			}
+			return
+		}
+		if !h.transitionAvailable(rule.Class) {
+			WriteS3Error(w, r, 400, codeInvalidRequest, "The requested storage transition target is not configured.")
 			return
 		}
 		err = h.Lifecycle.Put(r.Context(), authorized, raw)

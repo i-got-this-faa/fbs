@@ -114,3 +114,8 @@ func (s *LifecycleRepository) Reclaim(ctx context.Context, remove func(context.C
 		}
 	}
 }
+
+func (s *LifecycleRepository) QueueGarbage(ctx context.Context, path string) error {
+	_, err := s.db.ExecContext(ctx, "INSERT OR IGNORE INTO lifecycle_garbage(storage_path) VALUES(?)", path)
+	return err
+}
