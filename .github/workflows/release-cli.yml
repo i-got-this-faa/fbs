@@ -112,11 +112,25 @@ jobs:
               x86_64-pc-windows-msvc fbs-windows-amd64.exe fbs.exe
               aarch64-pc-windows-msvc fbs-windows-arm64.exe fbs.exe
     steps:
-      - name: Checkout the validated source commit
+      # resolve derives source_sha from this run's own commit (github.sha), so the default
+      # checkout is already that commit. Verify it instead of checking out a ref taken from a
+      # job output, which CodeQL treats as untrusted code in a privileged context.
+      - name: Checkout the triggering commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.resolve.outputs.source_sha }}
           persist-credentials: false
+
+      - name: Confirm the checkout is the validated source commit
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.resolve.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse 'HEAD^{commit}')"
+          if [[ "${actual}" != "${SOURCE_SHA}" ]]; then
+            echo "error: checked out ${actual}, expected validated source ${SOURCE_SHA}" >&2
+            exit 1
+          fi
 
       - name: Require fbs-cli sources
         shell: bash
