@@ -144,6 +144,7 @@ jobs:
           done <<< "${BUILDS}"
 
       - name: Stage assets
+        id: stage
         shell: bash
         env:
           BUILDS: ${{ matrix.builds }}
@@ -154,13 +155,19 @@ jobs:
             [[ -z "${target}" ]] && continue
             src="fbs-cli/target/${target}/release/${binary}"
             cp "${src}" "dist/${asset}"
+            printf 'dist/%s\n' "${asset}" >> staged-assets.txt
           done <<< "${BUILDS}"
+          {
+            echo "paths<<EOF"
+            cat staged-assets.txt
+            echo EOF
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: dist/*
+          path: ${{ steps.stage.outputs.paths }}
           if-no-files-found: error
           retention-days: 1
 
@@ -188,7 +195,7 @@ jobs:
           set -euo pipefail
           assets=(fbs-linux-amd64 fbs-linux-arm64 fbs-darwin-amd64 fbs-darwin-arm64 fbs-windows-amd64.exe fbs-windows-arm64.exe)
           sha256sum "${assets[@]}" | tee sha256sums.txt
-          python3 - <<'PY'
+          python3 -I - <<'PY'
           import json
           import os
           from pathlib import Path
@@ -197,6 +204,8 @@ jobs:
           for line in Path("sha256sums.txt").read_text(encoding="utf-8").splitlines():
               digest, name = line.split("  ", 1)
               checksums[name] = digest
+          if {p.name for p in Path(".").iterdir()} != {*checksums, "sha256sums.txt"}:
+              raise SystemExit("downloaded artifact inventory differs from expected release assets")
           provenance = {
               "source_sha": os.environ["SOURCE_SHA"],
               "destination_tag": os.environ["TAG"],
@@ -229,7 +238,8 @@ jobs:
             exit 1
           fi
 
-          files=(dist/fbs-linux-amd64 dist/fbs-linux-arm64 dist/fbs-darwin-amd64 dist/fbs-darwin-arm64 dist/fbs-windows-amd64.exe dist/fbs-windows-arm64.exe dist/sha256sums.txt dist/cli-build-provenance.json)
+          mapfile -t files < <(sed 's/^[[:xdigit:]]\{64\}  /dist\//' dist/sha256sums.txt)
+          files+=(dist/sha256sums.txt dist/cli-build-provenance.json)
           opts=()
           if [[ "${REPLACE_ASSETS}" == "true" ]]; then
             opts+=(--clobber)
