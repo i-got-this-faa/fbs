@@ -80,6 +80,7 @@ test('recovers lost final responses without starting a second Drive session', as
 	const complete = `${fbs}/api/management/drive/uploads/${session.upload_id}/complete`;
 	const requests: string[] = [];
 	let completions = 0;
+	let uploadedBody: string | undefined;
 	mockFetch(async (input, init) => {
 		const request = new Request(input, init);
 		requests.push(request.url);
@@ -89,7 +90,7 @@ test('recovers lost final responses without starting a second Drive session', as
 		if (request.url === drive) {
 			const range = request.headers.get('Content-Range');
 			if (range === 'bytes 0-4/5') {
-				expect(await request.text()).toBe('hello');
+				uploadedBody = await request.text();
 				throw new TypeError('Drive committed the file but its final response was lost');
 			}
 			if (range === 'bytes */5') {
@@ -110,6 +111,7 @@ test('recovers lost final responses without starting a second Drive session', as
 		{ bucket: 'media', key: 'hello.txt', body: 'hello' },
 		{ onCompletionError: async () => 'retry' }
 	);
+	expect(uploadedBody).toBe('hello');
 	expect(requests).toEqual([
 		`${fbs}/api/management/drive/uploads`,
 		drive,
