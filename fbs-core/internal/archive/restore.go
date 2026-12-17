@@ -4,6 +4,7 @@ package archive
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -18,6 +19,7 @@ var ErrInProgress = errors.New("archive restoration already in progress")
 
 type Item struct {
 	Generation string
+	SHA256     string // optional base64 S3 checksum
 	Size       int64
 }
 type Cache struct {
@@ -112,8 +114,9 @@ func (c *Cache) Restore(ctx context.Context, item Item, days int, retrieve func(
 			return
 		}
 		defer os.Remove(f.Name())
-		n, err := io.Copy(f, src)
-		if err != nil || n != item.Size || ctx.Err() != nil {
+		digest := sha256.New()
+		n, err := io.Copy(io.MultiWriter(f, digest), src)
+		if err != nil || n != item.Size || (item.SHA256 != "" && item.SHA256 != base64.StdEncoding.EncodeToString(digest.Sum(nil))) || ctx.Err() != nil {
 			_ = f.Close()
 			return
 		}
