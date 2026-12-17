@@ -7,12 +7,23 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing published release tag to attach CLI assets to (for example v0.3.1). Builds the git ref this workflow is run from (select main in the dispatch UI). Does not create, retag, or publish a release."
+        description: "Existing published release tag to attach CLI assets to (for example v0.3.1). Builds the selected git ref; enable allow_source_mismatch when it differs from the tag. Does not create, retag, or publish a release."
         required: true
         type: string
 
+      allow_source_mismatch:
+        description: "Allow building from a commit different from the release tag (backfill only)"
+        required: false
+        type: boolean
+        default: false
+      replace_assets:
+        description: "Replace existing assets with the same names"
+        required: false
+        type: boolean
+        default: false
+
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-cli-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
@@ -24,7 +35,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
+      source_sha: ${{ steps.meta.outputs.source_sha }}
+      tag_sha: ${{ steps.meta.outputs.tag_sha }}
     steps:
+      - name: Checkout the triggering commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
       - name: Resolve and validate the published release
         id: meta
         env:
@@ -32,14 +50,15 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
+          ALLOW_SOURCE_MISMATCH: ${{ inputs.allow_source_mismatch }}
         run: |
           set -euo pipefail
           if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
-            tag="$(printf '%s' "${INPUT_TAG}" | tr -d '[:space:]')"
+            tag="${INPUT_TAG}"
           else
             tag="${REF_NAME}"
           fi
-          if [[ ! "${tag}" =~ ^v[0-9]+ ]]; then
+          if [[ ! "${tag}" =~ ^v[0-9]+ ]] || ! git check-ref-format "refs/tags/${tag}"; then
             echo "error: invalid release tag: ${tag}" >&2
             exit 1
           fi
@@ -48,7 +67,19 @@ jobs:
             echo "error: refusing to attach assets to draft or missing release ${tag}" >&2
             exit 1
           fi
-          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          source_sha="$(git rev-parse 'HEAD^{commit}')"
+          git fetch --no-tags --depth=1 origin "refs/tags/${tag}"
+          tag_sha="$(git rev-parse 'FETCH_HEAD^{commit}')"
+          if [[ "${source_sha}" != "${tag_sha}" ]] &&
+             [[ "${EVENT_NAME}" != "workflow_dispatch" || "${ALLOW_SOURCE_MISMATCH}" != "true" ]]; then
+            echo "error: source ${source_sha} differs from ${tag} (${tag_sha}); a manual backfill requires allow_source_mismatch=true" >&2
+            exit 1
+          fi
+          {
+            printf 'tag=%s\n' "${tag}"
+            printf 'source_sha=%s\n' "${source_sha}"
+            printf 'tag_sha=%s\n' "${tag_sha}"
+          } >> "${GITHUB_OUTPUT}"
 
   build:
     name: Build ${{ matrix.name }}
@@ -81,8 +112,25 @@ jobs:
               x86_64-pc-windows-msvc fbs-windows-amd64.exe fbs.exe
               aarch64-pc-windows-msvc fbs-windows-arm64.exe fbs.exe
     steps:
-      - name: Checkout
+      # resolve derives source_sha from this run's own commit (github.sha), so the default
+      # checkout is already that commit. Verify it instead of checking out a ref taken from a
+      # job output, which CodeQL treats as untrusted code in a privileged context.
+      - name: Checkout the triggering commit
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Confirm the checkout is the validated source commit
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.resolve.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse 'HEAD^{commit}')"
+          if [[ "${actual}" != "${SOURCE_SHA}" ]]; then
+            echo "error: checked out ${actual}, expected validated source ${SOURCE_SHA}" >&2
+            exit 1
+          fi
 
       - name: Require fbs-cli sources
         shell: bash
@@ -110,6 +158,7 @@ jobs:
           done <<< "${BUILDS}"
 
       - name: Stage assets
+        id: stage
         shell: bash
         env:
           BUILDS: ${{ matrix.builds }}
@@ -120,13 +169,19 @@ jobs:
             [[ -z "${target}" ]] && continue
             src="fbs-cli/target/${target}/release/${binary}"
             cp "${src}" "dist/${asset}"
+            printf 'dist/%s\n' "${asset}" >> staged-assets.txt
           done <<< "${BUILDS}"
+          {
+            echo "paths<<EOF"
+            cat staged-assets.txt
+            echo EOF
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: dist/*
+          path: ${{ steps.stage.outputs.paths }}
           if-no-files-found: error
           retention-days: 1
 
@@ -134,6 +189,8 @@ jobs:
     name: Upload assets to the release
     needs: [resolve, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@v8
@@ -141,19 +198,71 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Generate SHA-256 checksums
+      - name: Generate checksums and build provenance
         working-directory: dist
-        run: sha256sum * | tee sha256sums.txt
-
-      - name: Upload assets to the existing published release
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.resolve.outputs.source_sha }}
+          TAG_SHA: ${{ needs.resolve.outputs.tag_sha }}
           TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
-          draft="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft)"
-          if [[ "${draft}" != "false" ]]; then
-            echo "error: refusing to attach assets to draft release ${TAG}" >&2
+          assets=(fbs-linux-amd64 fbs-linux-arm64 fbs-darwin-amd64 fbs-darwin-arm64 fbs-windows-amd64.exe fbs-windows-arm64.exe)
+          sha256sum "${assets[@]}" | tee sha256sums.txt
+          python3 -I - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          checksums = {}
+          for line in Path("sha256sums.txt").read_text(encoding="utf-8").splitlines():
+              digest, name = line.split("  ", 1)
+              checksums[name] = digest
+          if {p.name for p in Path(".").iterdir()} != {*checksums, "sha256sums.txt"}:
+              raise SystemExit("downloaded artifact inventory differs from expected release assets")
+          provenance = {
+              "source_sha": os.environ["SOURCE_SHA"],
+              "destination_tag": os.environ["TAG"],
+              "destination_tag_sha": os.environ["TAG_SHA"],
+              "sha256": checksums,
+          }
+          Path("cli-build-provenance.json").write_text(
+              json.dumps(provenance, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+          )
+          PY
+
+      - name: Upload assets to the existing published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          TAG_SHA: ${{ needs.resolve.outputs.tag_sha }}
+          REPLACE_ASSETS: ${{ inputs.replace_assets }}
+        run: |
+          set -euo pipefail
+          release="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft,assets)"
+          if [[ "$(jq -r '.isDraft' <<< "${release}")" != "false" ]]; then
+            echo "error: refusing to attach assets to draft or missing release ${TAG}" >&2
             exit 1
           fi
-          gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+          tag_refs="$(git ls-remote --exit-code "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "refs/tags/${TAG}" "refs/tags/${TAG}^{}")"
+          current_tag_sha="$(awk -v ref="refs/tags/${TAG}" '$2 == ref {sha=$1} $2 == ref "^{}" {peeled=$1} END {print peeled ? peeled : sha}' <<< "${tag_refs}")"
+          if [[ "${current_tag_sha}" != "${TAG_SHA}" ]]; then
+            echo "error: destination tag ${TAG} moved since validation" >&2
+            exit 1
+          fi
+
+          mapfile -t files < <(sed 's/^[[:xdigit:]]\{64\}  /dist\//' dist/sha256sums.txt)
+          files+=(dist/sha256sums.txt dist/cli-build-provenance.json)
+          opts=()
+          if [[ "${REPLACE_ASSETS}" == "true" ]]; then
+            opts+=(--clobber)
+          else
+            for file in "${files[@]}"; do
+              if jq -e --arg name "${file##*/}" 'any(.assets[]; .name == $name)' <<< "${release}" >/dev/null; then
+                echo "error: ${file##*/} already exists; no assets uploaded (replace_assets=true required)" >&2
+                exit 1
+              fi
+            done
+          fi
+          gh release upload "${TAG}" "${files[@]}" --repo "${GITHUB_REPOSITORY}" "${opts[@]}"
