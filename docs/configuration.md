@@ -91,6 +91,36 @@ inherit the configured folder’s permissions. They retain their initial binary 
 can stay on the revision verified against the object metadata.
 The Drive bucket setting does not migrate existing files.
 
+
+### Verify an enabled Drive deployment
+
+Use a disposable FBS bucket, a private test Drive folder, and a non-sensitive
+file larger than 16 MiB so the 8 MiB upload chunks span multiple requests.
+
+1. Open the dashboard in a browser and inspect Network requests while uploading.
+   The file bytes should appear only in PUT requests to Google; FBS should
+   receive small start and completion requests. Do not export or share a
+   network log containing bearer tokens or resumable session URLs.
+2. Briefly interrupt network connectivity during a chunk, then restore it
+   before the retries run out. The browser should check Google's acknowledged
+   byte offset and resume using the same upload session. After completion,
+   confirm there is one FBS object and one Drive backing file.
+3. Choose **Download from Drive** while signed in to a Google account with
+   access to the test folder, and compare the downloaded file's SHA-256 with
+   the original. Repeat with an account without Drive access: Google should
+   deny access even if FBS can show the download link.
+4. Use your existing S3 client to read the same object, including a byte
+   range, and open an FBS share link if sharing is enabled. These reads may
+   stream through FBS by design. Compare the returned bytes with the original.
+5. Delete the disposable object through FBS and verify it is gone from both
+   stores. Clear the configured bucket and check that subsequent dashboard
+   uploads use local storage, without removing credentials needed by any
+   remaining Drive-backed objects.
+
+The automated tests use simulated Drive responses. They do not establish that
+a deployed Google account, folder, browser origin, or OAuth app is configured
+correctly.
+
 ## Transfer Timeout Policy
 
 `FBS_WRITE_TIMEOUT` defaults to `30s`. Ordinary responses retain the HTTP
