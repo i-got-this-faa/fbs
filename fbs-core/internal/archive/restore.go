@@ -34,6 +34,31 @@ type Cache struct {
 	mu      sync.Mutex
 	pending map[string]int64
 	cancel  map[string]context.CancelFunc
+	// open tracks published copies that readers hold open. When such a copy
+	// is unlinked it moves to retired, because its blocks stay allocated
+	// until the last reader closes and must still count against the limit.
+	open    map[string]*openCopy
+	retired map[*openCopy]struct{}
+}
+
+type openCopy struct {
+	readers int
+	size    int64
+}
+
+// cachedReader releases its reader slot on the first Close.
+type cachedReader struct {
+	*os.File
+	cache   *Cache
+	path    string
+	held    *openCopy
+	release sync.Once
+}
+
+func (r *cachedReader) Close() error {
+	err := r.File.Close()
+	r.release.Do(func() { r.cache.releaseReader(r.path, r.held) })
+	return err
 }
 
 func (c *Cache) now() time.Time {
@@ -53,10 +78,46 @@ func (c *Cache) status(path string) time.Time {
 	}
 	expiry := f.ModTime().UTC()
 	if !c.now().Before(expiry) {
-		_ = os.Remove(path)
+		_ = c.removeLocked(path)
 		return time.Time{}
 	}
 	return expiry
+}
+
+// removeLocked unlinks a published copy. Bytes that readers still hold open
+// stay charged until the last of them closes.
+func (c *Cache) removeLocked(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	c.retireLocked(path)
+	return nil
+}
+
+// retireLocked records that path no longer names the file its readers hold.
+func (c *Cache) retireLocked(path string) {
+	held := c.open[path]
+	if held == nil {
+		return
+	}
+	delete(c.open, path)
+	if c.retired == nil {
+		c.retired = map[*openCopy]struct{}{}
+	}
+	c.retired[held] = struct{}{}
+}
+
+func (c *Cache) releaseReader(path string, held *openCopy) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	held.readers--
+	if held.readers > 0 {
+		return
+	}
+	delete(c.retired, held)
+	if c.open[path] == held {
+		delete(c.open, path)
+	}
 }
 
 // Status returns the state without touching the offline provider.
@@ -68,7 +129,9 @@ func (c *Cache) Status(item Item) (pending bool, expiry time.Time) {
 	return pending, c.status(path)
 }
 
-func (c *Cache) Open(item Item) (*os.File, error) {
+// Open returns a reader for a restored copy. Close it to release the copy's
+// share of the restore allowance once the copy has expired or been evicted.
+func (c *Cache) Open(item Item) (io.ReadSeekCloser, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	path := c.path(item)
@@ -79,7 +142,24 @@ func (c *Cache) Open(item Item) (*os.File, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrUnavailable
 	}
-	return f, err
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	held := c.open[path]
+	if held == nil {
+		if c.open == nil {
+			c.open = map[string]*openCopy{}
+		}
+		held = &openCopy{size: info.Size()}
+		c.open[path] = held
+	}
+	held.readers++
+	return &cachedReader{File: f, cache: c, path: path, held: held}, nil
 }
 
 // Restore starts a background provider retrieval. Failure leaves no published
@@ -171,6 +251,8 @@ func (c *Cache) Restore(ctx context.Context, item Item, days int, retrieve func(
 		if ctx.Err() == nil {
 			if err := os.Rename(f.Name(), path); err != nil {
 				failed(err)
+			} else {
+				c.retireLocked(path)
 			}
 		}
 	}()
@@ -205,7 +287,7 @@ func (c *Cache) SweepExpired() error {
 			return err
 		}
 		if !c.now().Before(info.ModTime()) {
-			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := c.removeLocked(path); err != nil {
 				return err
 			}
 		}
@@ -217,6 +299,9 @@ func (c *Cache) activeBytes() (int64, error) {
 	var used int64
 	for _, n := range c.pending {
 		used += n
+	}
+	for held := range c.retired {
+		used += held.size
 	}
 	items, err := os.ReadDir(c.Dir)
 	if err != nil {
@@ -238,7 +323,7 @@ func (c *Cache) activeBytes() (int64, error) {
 			return 0, err
 		}
 		if !c.now().Before(info.ModTime()) {
-			if err := os.Remove(filepath.Join(c.Dir, name)); err == nil || errors.Is(err, os.ErrNotExist) {
+			if err := c.removeLocked(filepath.Join(c.Dir, name)); err == nil {
 				continue
 			}
 		}
@@ -257,8 +342,5 @@ func (c *Cache) Evict(location string) error {
 	if cancel := c.cancel[path]; cancel != nil {
 		cancel()
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
+	return c.removeLocked(path)
 }

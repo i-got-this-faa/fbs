@@ -183,6 +183,11 @@
 			desc: 'List files/folders inside key prefix'
 		},
 		{
+			value: 's3:RestoreObject',
+			label: 'Restore Archived Objects (s3:RestoreObject)',
+			desc: 'Start a temporary restore of archived objects so they can be read'
+		},
+		{
 			value: 's3:PutObject',
 			label: 'Write Objects (s3:PutObject)',
 			desc: 'Upload, modify, or copy objects'

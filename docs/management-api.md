@@ -76,6 +76,7 @@ Alternatively identify the grantee with `grantee_access_key_id` (resolved server
 
 - `s3:ListBucket`
 - `s3:GetObject`
+- `s3:RestoreObject`
 - `s3:PutObject`
 - `s3:DeleteObject`
 - `s3:ListMultipartUploadParts`
