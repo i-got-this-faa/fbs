@@ -52,6 +52,10 @@ func (h *ObjectHandlers) UploadPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	store, ok := h.multipartStorage(w, r, upload)
+	if !ok {
+		return
+	}
 	pipeline, err := newChecksumPipeline(r)
 	if err != nil {
 		if errors.Is(err, errInvalidDigest) {
@@ -62,7 +66,7 @@ func (h *ObjectHandlers) UploadPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	storagePath, size, err := h.Storage.WritePart(r.Context(), uploadID, partNumber, pipeline.Reader(r.Body))
+	storagePath, size, err := store.WritePart(r.Context(), uploadID, partNumber, pipeline.Reader(r.Body))
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, bucketName, key, "")
 		return
@@ -137,17 +141,25 @@ func (h *ObjectHandlers) UploadPartCopy(w http.ResponseWriter, r *http.Request) 
 	}
 	defer closeSource()
 
-	_, release, ok := h.lockUpload(w, r, uploadID, bucketName, key)
+	upload, release, ok := h.lockUpload(w, r, uploadID, bucketName, key)
 	if !ok {
 		return
 	}
 	defer release()
+	if upload.Status != metadata.MultipartUploadStatusActive {
+		WriteS3Error(w, r, http.StatusNotFound, codeNoSuchUpload, messageNoSuchUpload)
+		return
+	}
+	store, ok := h.multipartStorage(w, r, upload)
+	if !ok {
+		return
+	}
 
 	// UploadPartCopy has no request body, so Content-MD5 and payload checksum
 	// headers (computed by SDKs over the empty body) must not be checked
 	// against the source data. The ETag is the MD5 of the copied bytes.
 	md5Hash := md5.New()
-	storagePath, size, err := h.Storage.WritePart(r.Context(), uploadID, partNumber, io.TeeReader(sourceReader, md5Hash))
+	storagePath, size, err := store.WritePart(r.Context(), uploadID, partNumber, io.TeeReader(sourceReader, md5Hash))
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, bucketName, key, "")
 		return

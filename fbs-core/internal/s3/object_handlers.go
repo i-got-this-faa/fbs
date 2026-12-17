@@ -101,16 +101,12 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
 		return
 	}
-	if !h.ensureBucketAction(w, r, bucketName, iam.ActionPutObject, key, "") {
+	bucket, ok := h.loadBucketForAction(w, r, bucketName, iam.ActionPutObject, key, "")
+	if !ok {
 		return
 	}
-
-	if len(r.Header.Values(storageClassHeader)) != 0 && !requireSignedHeader(w, r, storageClassHeader) {
-		return
-	}
-	storageClass, err := parseStorageClass(r)
-	if err != nil {
-		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidStorageClass, messageInvalidStorageClass)
+	storageClass, ok := requestDestinationClass(w, r, bucket)
+	if !ok {
 		return
 	}
 

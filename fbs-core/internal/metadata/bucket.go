@@ -11,9 +11,10 @@ import (
 
 // Bucket represents a row in the buckets table.
 type Bucket struct {
-	Name      string
-	OwnerID   string
-	CreatedAt time.Time
+	Name                string
+	OwnerID             string
+	CreatedAt           time.Time
+	DefaultStorageClass string
 }
 
 // BucketRepository defines CRUD operations for buckets.
@@ -46,13 +47,18 @@ func NewBucketRepository(db *sql.DB) BucketRepository {
 
 func (r *sqliteBucketRepository) Create(ctx context.Context, bucket *Bucket) error {
 	const q = `
-		INSERT INTO buckets (name, owner_id, created_at)
-		VALUES (?, ?, ?)`
+		INSERT INTO buckets (name, owner_id, created_at, default_storage_class)
+		VALUES (?, ?, ?, ?)`
 
+	defaultClass := bucket.DefaultStorageClass
+	if defaultClass == "" {
+		defaultClass = StorageClassStandard
+	}
 	_, err := r.db.ExecContext(ctx, q,
 		bucket.Name,
 		bucket.OwnerID,
 		bucket.CreatedAt.UTC(),
+		defaultClass,
 	)
 	if err != nil {
 		return fmt.Errorf("create bucket: %w", err)
@@ -63,7 +69,7 @@ func (r *sqliteBucketRepository) Create(ctx context.Context, bucket *Bucket) err
 
 func (r *sqliteBucketRepository) GetByName(ctx context.Context, name string) (*Bucket, error) {
 	const q = `
-		SELECT name, owner_id, created_at
+		SELECT name, owner_id, created_at, default_storage_class
 		FROM buckets
 		WHERE name = ?`
 
@@ -73,7 +79,7 @@ func (r *sqliteBucketRepository) GetByName(ctx context.Context, name string) (*B
 
 func (r *sqliteBucketRepository) List(ctx context.Context) ([]Bucket, error) {
 	const q = `
-		SELECT name, owner_id, created_at
+		SELECT name, owner_id, created_at, default_storage_class
 		FROM buckets
 		ORDER BY created_at ASC`
 
@@ -101,7 +107,7 @@ func (r *sqliteBucketRepository) List(ctx context.Context) ([]Bucket, error) {
 
 func (r *sqliteBucketRepository) ListByOwner(ctx context.Context, ownerID string) ([]Bucket, error) {
 	const q = `
-		SELECT name, owner_id, created_at
+		SELECT name, owner_id, created_at, default_storage_class
 		FROM buckets
 		WHERE owner_id = ?
 		ORDER BY created_at ASC`
@@ -141,7 +147,7 @@ func (r *sqliteBucketRepository) ListByNames(ctx context.Context, names []string
 	}
 
 	q := fmt.Sprintf(`
-		SELECT name, owner_id, created_at
+		SELECT name, owner_id, created_at, default_storage_class
 		FROM buckets
 		WHERE name IN (%s)
 		ORDER BY created_at ASC`, strings.Join(placeholders, ", "))
@@ -208,7 +214,7 @@ func scanBucket(row rowScanner) (*Bucket, error) {
 	var b Bucket
 	var createdAt string
 
-	err := row.Scan(&b.Name, &b.OwnerID, &createdAt)
+	err := row.Scan(&b.Name, &b.OwnerID, &createdAt, &b.DefaultStorageClass)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrBucketNotFound
 	}
