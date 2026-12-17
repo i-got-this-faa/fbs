@@ -35,6 +35,7 @@ const (
 	ActionDeleteBucket             Action = "s3:DeleteBucket"
 	ActionListBucket               Action = "s3:ListBucket"
 	ActionGetObject                Action = "s3:GetObject"
+	ActionRestoreObject            Action = "s3:RestoreObject"
 	ActionPutObject                Action = "s3:PutObject"
 	ActionDeleteObject             Action = "s3:DeleteObject"
 	ActionListMultipartUploadParts Action = "s3:ListMultipartUploadParts"
@@ -49,6 +50,7 @@ var ErrNotGrantable = errors.New("invalid or non-grantable action")
 var grantableActions = []Action{
 	ActionListBucket,
 	ActionGetObject,
+	ActionRestoreObject,
 	ActionPutObject,
 	ActionDeleteObject,
 	ActionListMultipartUploadParts,
