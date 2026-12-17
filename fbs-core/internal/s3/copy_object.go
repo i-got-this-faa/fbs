@@ -9,6 +9,7 @@ import (
 
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
 type copyObjectResult struct {
@@ -78,7 +79,15 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	storagePath, size, err := h.Storage.Write(r.Context(), destinationBucket, destinationKey, sourceFile)
+	if len(r.Header.Values(storageClassHeader)) != 0 && !requireSignedHeader(w, r, storageClassHeader) {
+		return
+	}
+	storageClass, err := parseStorageClass(r)
+	if err != nil {
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidStorageClass, messageInvalidStorageClass)
+		return
+	}
+	storagePath, size, err := storage.WriteForClass(r.Context(), h.Storage, storageClass, destinationBucket, destinationKey, sourceFile)
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, destinationBucket, destinationKey, "")
 		return
@@ -104,6 +113,7 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		ETag:         sourceObject.ETag,
 		ContentType:  contentType,
 		StoragePath:  storagePath,
+		StorageClass: storageClass,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 		UserMetadata: userMeta,

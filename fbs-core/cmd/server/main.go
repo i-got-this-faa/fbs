@@ -37,7 +37,7 @@ func run(logger *slog.Logger) error {
 	}
 	defer db.Close()
 
-	store, err := storage.New(cfg.DataDir)
+	store, err := storage.NewConfigured(cfg.DataDir, cfg.NASConfig)
 	if err != nil {
 		return fmt.Errorf("initialize storage engine: %w", err)
 	}

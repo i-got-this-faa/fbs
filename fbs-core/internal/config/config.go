@@ -38,6 +38,7 @@ var defaultCORSAllowedOrigins = []string{
 }
 
 type Config struct {
+	NASConfig                string
 	HTTPAddr                 string
 	WebAddr                  string
 	WebDir                   string
@@ -174,6 +175,7 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
+		NASConfig:                os.Getenv("FBS_NAS_CONFIG"),
 		HTTPAddr:                 strings.TrimSpace(*httpAddr),
 		WebAddr:                  strings.TrimSpace(*webAddr),
 		WebDir:                   strings.TrimSpace(*webDir),
