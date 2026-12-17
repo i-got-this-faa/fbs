@@ -81,7 +81,7 @@ const s3 = new S3Client({
 });
 ```
 
-Code that relies on these S3 features will not work against FBS, because they return S3-style not-implemented responses (see [Unsupported S3 Features](./s3-api.md#unsupported-s3-features)):
+FBS does not support the following S3 features. Do not rely on a single error response to detect unsupported operations. See [Unsupported S3 Features](./s3-api.md#unsupported-s3-features):
 
 - Bucket versioning and object version IDs in copy sources.
 - ACL operations.
@@ -92,20 +92,11 @@ Garage, SeaweedFS, and RustFS also offer S3-compatible APIs, so the same approac
 
 ### Moving Data Out Of MinIO
 
-FBS does not read MinIO's data directory. Copy objects over the S3 API instead. One way with the AWS CLI, using a separate profile for each server:
+FBS does not read MinIO's data directory. Use separate S3 clients for the source and destination endpoints, each with its own credentials. Create the destination bucket first. List the source bucket with paginated `ListObjectsV2`, then read each current object with `GetObject` and upload its bytes to FBS under the exact same key. Pass the source `Content-Type` and user metadata (`x-amz-meta-*`) explicitly to the destination upload, including when initiating a multipart upload for a large object. Do not use a destination-side `CopyObject` to copy from a different server.
 
-```bash
-aws --profile minio --endpoint-url http://old-server:9000 \
-  s3 cp --recursive s3://media ./media-export
+Avoid downloading a bucket into a directory and re-uploading it: that drops the original `Content-Type` and custom metadata and cannot represent keys such as `a` and `a/b` together. Try the API-based copy on a small bucket first. Compare exact keys, object sizes, and `HeadObject` metadata, and verify contents before retiring the source. If FBS rejects a key, report it and plan an explicit rename instead of silently skipping or rewriting it.
 
-aws --profile fbs --endpoint-url http://127.0.0.1:9000 \
-  s3api create-bucket --bucket media
-
-aws --profile fbs --endpoint-url http://127.0.0.1:9000 \
-  s3 cp --recursive ./media-export s3://media
-```
-
-Try it on one small bucket first and compare object counts. Bucket policies, ACLs, and old object versions do not carry over. Recreate access with users and grants through the [Management API](./management-api.md).
+Bucket policies, ACLs, and old object versions do not carry over. Recreate access with users and grants through the [Management API](./management-api.md).
 
 ## Serving Downloads Without Cloud Egress Fees
 
