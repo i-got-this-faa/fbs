@@ -129,3 +129,42 @@ func TestLifecycleCleanupDoesNotBlockLaterPaths(t *testing.T) {
 		t.Fatalf("later path removed = %v, error = %v", removed, err)
 	}
 }
+
+func TestLifecycleDeleteQueuesPublishedPath(t *testing.T) {
+	ctx := t.Context()
+	db := openTestDB(t)
+	name := insertTestBucket(t, db)
+	bucket, err := NewBucketRepository(db).GetByName(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := NewObjectRepository(db)
+	source := newTestObject(name, "moved")
+	if err := objects.Create(ctx, source); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewLifecycleRepository(db, nil)
+	raw := []byte("unchanged")
+	if err := repo.Put(ctx, bucket, raw); err != nil {
+		t.Fatal(err)
+	}
+	// A reader of the old path could already be preparing this delete.
+	src := lifecycle.Source{Bucket: name, Key: source.Key, Generation: source.ID, Location: source.StoragePath}
+	const newPath = "local/moved"
+	if ok, err := repo.Publisher(raw).Swap(ctx, src, "STANDARD_IA", newPath); !ok || err != nil {
+		t.Fatalf("publish: %v %v", ok, err)
+	}
+	if err := objects.Delete(ctx, name, source.Key); err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[string]bool)
+	if err := repo.Reclaim(ctx, func(_ context.Context, path string) error {
+		seen[path] = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !seen[source.StoragePath] || !seen[newPath] {
+		t.Fatalf("unexpected reclamation set: %v", seen)
+	}
+}

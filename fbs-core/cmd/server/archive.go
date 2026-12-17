@@ -19,6 +19,7 @@ import (
 type archiveDisk struct {
 	storage.DiskEngine
 	backend *archive.Glacier
+	cache   *archive.Cache
 }
 
 func (d *archiveDisk) UnderlyingDisk() storage.DiskEngine { return storage.Underlying(d.DiskEngine) }
@@ -36,6 +37,11 @@ func (d *archiveDisk) Read(ctx context.Context, p string) (io.ReadCloser, error)
 }
 func (d *archiveDisk) Delete(ctx context.Context, p string) error {
 	if key, ok := archive.Key(p); ok {
+		if d.cache != nil {
+			if err := d.cache.Evict(p); err != nil {
+				return err
+			}
+		}
 		if d.backend == nil {
 			return archive.ErrUnavailable
 		}
@@ -69,5 +75,5 @@ func configureArchive(ctx context.Context, objects *s3.ObjectHandlers, store sto
 	objects.StageArchive = func(ctx context.Context, key string, src io.Reader, size int64) error {
 		return backend.Store(ctx, key, src, size)
 	}
-	return &archiveDisk{DiskEngine: store, backend: backend}, nil
+	return &archiveDisk{DiskEngine: store, backend: backend, cache: objects.ArchiveCache}, nil
 }

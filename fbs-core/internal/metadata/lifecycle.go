@@ -89,18 +89,25 @@ func (s *LifecycleRepository) Reclaim(ctx context.Context, remove func(context.C
 			return err
 		}
 		after = p
-		var live bool
-		err = s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM objects WHERE storage_path=?)", p).Scan(&live)
+		// Discard a live path in one statement: a concurrent DELETE must
+		// either precede this check or leave a new queue entry after it.
+		result, err := s.db.ExecContext(ctx, `DELETE FROM lifecycle_garbage
+			WHERE storage_path=? AND EXISTS(SELECT 1 FROM objects WHERE storage_path=?)`, p, p)
 		if err != nil {
 			return err
 		}
-		if !live {
-			if err = remove(ctx, p); err != nil {
-				if firstErr == nil {
-					firstErr = err
-				}
-				continue
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 0 {
+			continue
+		}
+		if err = remove(ctx, p); err != nil {
+			if firstErr == nil {
+				firstErr = err
 			}
+			continue
 		}
 		if _, err = s.db.ExecContext(ctx, "DELETE FROM lifecycle_garbage WHERE storage_path=?", p); err != nil {
 			return err

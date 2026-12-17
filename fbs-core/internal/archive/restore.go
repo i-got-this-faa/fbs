@@ -33,6 +33,7 @@ type Cache struct {
 	Now     func() time.Time
 	mu      sync.Mutex
 	pending map[string]int64
+	cancel  map[string]context.CancelFunc
 }
 
 func (c *Cache) now() time.Time {
@@ -117,10 +118,14 @@ func (c *Cache) Restore(ctx context.Context, item Item, days int, retrieve func(
 		return false, ErrCapacity
 	}
 	c.pending[path] = item.Size
+	if c.cancel == nil {
+		c.cancel = map[string]context.CancelFunc{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
+	c.cancel[path] = cancel
 	go func() {
-		defer func() { c.mu.Lock(); delete(c.pending, path); c.mu.Unlock() }()
+		defer func() { c.mu.Lock(); delete(c.pending, path); delete(c.cancel, path); c.mu.Unlock() }()
 		failed := func(err error) { slog.Error("archive restore failed", "generation", item.Generation, "error", err) }
-		ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
 		defer cancel()
 		src, err := retrieve(ctx)
 		if err != nil {
@@ -138,18 +143,27 @@ func (c *Cache) Restore(ctx context.Context, item Item, days int, retrieve func(
 		n, err := io.Copy(io.MultiWriter(f, digest), io.LimitReader(src, item.Size+1))
 		if err != nil || n != item.Size || (item.SHA256 != "" && item.SHA256 != base64.StdEncoding.EncodeToString(digest.Sum(nil))) || ctx.Err() != nil {
 			_ = f.Close()
-			failed(errors.New("restore write, cancellation or integrity check failed"))
+			if err != nil {
+				failed(err)
+			} else if ctx.Err() != nil {
+				failed(ctx.Err())
+			} else {
+				failed(errors.New("restored bytes failed size or checksum verification"))
+			}
 			return
 		}
 		if err := f.Sync(); err != nil {
+			failed(err)
 			_ = f.Close()
 			return
 		}
 		if err := f.Close(); err != nil {
+			failed(err)
 			return
 		}
 		t := expiry()
 		if err := os.Chtimes(f.Name(), t, t); err != nil {
+			failed(err)
 			return
 		}
 		c.mu.Lock()
@@ -228,4 +242,19 @@ func (c *Cache) activeBytes() (int64, error) {
 		}
 	}
 	return used, nil
+}
+
+// Evict removes the restored copy for a displaced immutable archive location
+// and prevents an already-running restore from publishing it again.
+func (c *Cache) Evict(location string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	path := c.path(Item{Generation: location})
+	if cancel := c.cancel[path]; cancel != nil {
+		cancel()
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }

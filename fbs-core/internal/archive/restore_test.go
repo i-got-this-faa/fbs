@@ -68,3 +68,45 @@ func TestRestoreLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEvictReleasesRestoredBytesAndCancelsPending(t *testing.T) {
+	c := &Cache{Dir: t.TempDir()}
+	item := Item{Generation: "archive-location", Size: 4}
+	retrieve := func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("data")), nil }
+	if _, err := c.Restore(t.Context(), item, 1, retrieve); err != nil {
+		t.Fatal(err)
+	}
+	await := func() {
+		t.Helper()
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			if p, _ := c.Status(item); !p {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("restore did not settle")
+	}
+	await()
+	if used, err := c.activeBytes(); err != nil || used != 4 {
+		t.Fatalf("before removal: %d %v", used, err)
+	}
+	if err := c.Evict(item.Generation); err != nil {
+		t.Fatal(err)
+	}
+	if used, err := c.activeBytes(); err != nil || used != 0 {
+		t.Fatalf("after removal: %d %v", used, err)
+	}
+	started := make(chan struct{})
+	if _, err := c.Restore(t.Context(), item, 1, func(ctx context.Context) (io.ReadCloser, error) { close(started); <-ctx.Done(); return retrieve(ctx) }); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if err := c.Evict(item.Generation); err != nil {
+		t.Fatal(err)
+	}
+	await()
+	if _, err := c.Open(item); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("removed object was republished: %v", err)
+	}
+}

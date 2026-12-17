@@ -22,7 +22,7 @@ func archiveItem(obj *metadata.Object) archive.Item {
 	if obj.IsMultipart {
 		checksum = ""
 	} // multipart checksum may be composite
-	return archive.Item{Generation: obj.ID + "\x00" + obj.StoragePath, Size: obj.Size, SHA256: checksum}
+	return archive.Item{Generation: obj.StoragePath, Size: obj.Size, SHA256: checksum}
 }
 func (h *ObjectHandlers) setRestoreHeader(w http.ResponseWriter, obj *metadata.Object) {
 	if !h.archived(obj) || h.ArchiveCache == nil {
@@ -88,7 +88,16 @@ func (h *ObjectHandlers) RestoreObject(w http.ResponseWriter, r *http.Request) {
 		WriteS3Error(w, r, http.StatusServiceUnavailable, "ServiceUnavailable", "Archive retrieval is unavailable.")
 		return
 	}
-	hit, err := h.ArchiveCache.Restore(context.WithoutCancel(r.Context()), archiveItem(obj), req.Days, func(ctx context.Context) (io.ReadCloser, error) { return h.RetrieveArchive(ctx, obj) })
+	hit, err := h.ArchiveCache.Restore(context.WithoutCancel(r.Context()), archiveItem(obj), req.Days, func(ctx context.Context) (io.ReadCloser, error) {
+		current, err := h.Objects.GetByKey(ctx, bucket, key)
+		if err != nil {
+			return nil, err
+		}
+		if current.StoragePath != obj.StoragePath {
+			return nil, archive.ErrUnavailable
+		}
+		return h.RetrieveArchive(ctx, obj)
+	})
 	if errors.Is(err, archive.ErrCapacity) {
 		WriteS3Error(w, r, http.StatusServiceUnavailable, "SlowDown", "Archive restore capacity is temporarily unavailable.")
 		return
