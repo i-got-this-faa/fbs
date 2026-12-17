@@ -289,6 +289,19 @@ CREATE INDEX IF NOT EXISTS idx_drive_uploads_expiry ON drive_uploads(expires_at)
 			return addColumnIfMissing(tx, "objects", "storage_class", "TEXT", "'STANDARD'")
 		},
 	},
+	{
+		version: 15,
+		name:    "pin multipart placement and bucket default storage class",
+		run: func(tx *sql.Tx) error {
+			if err := addColumnIfMissing(tx, "buckets", "default_storage_class", "TEXT", "'STANDARD'"); err != nil {
+				return err
+			}
+			if err := addColumnIfMissing(tx, "multipart_uploads", "storage_class", "TEXT", "'STANDARD'"); err != nil {
+				return err
+			}
+			return addColumnIfMissing(tx, "multipart_uploads", "storage_target", "TEXT", "''")
+		},
+	},
 }
 
 // validSQLIdentifier matches simple SQLite identifiers: letter/digit/underscore,
