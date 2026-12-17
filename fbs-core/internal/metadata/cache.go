@@ -14,7 +14,7 @@ const (
 	cacheKindObject
 
 	bucketCacheOverhead = int64(128)
-	objectCacheOverhead = int64(256)
+	objectCacheOverhead = int64(272)
 )
 
 type cacheKey struct {
@@ -210,7 +210,7 @@ func estimateBucketSize(bucket *Bucket) int64 {
 }
 
 func estimateObjectSize(object *Object) int64 {
-	size := objectCacheOverhead + int64(len(object.ID)+len(object.BucketName)+len(object.Key)+len(object.ETag)+len(object.ContentType)+len(object.StoragePath)+len(object.ChecksumCRC32)+len(object.ChecksumCRC32C)+len(object.ChecksumCRC64NVME)+len(object.ChecksumSHA1)+len(object.ChecksumSHA256))
+	size := objectCacheOverhead + int64(len(object.ID)+len(object.BucketName)+len(object.Key)+len(object.ETag)+len(object.ContentType)+len(object.StoragePath)+len(object.StorageClass)+len(object.ChecksumCRC32)+len(object.ChecksumCRC32C)+len(object.ChecksumCRC64NVME)+len(object.ChecksumSHA1)+len(object.ChecksumSHA256))
 	if object.UserMetadata != nil {
 		size += 64 // map header and initial allocation
 	}
