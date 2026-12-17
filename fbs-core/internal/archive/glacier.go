@@ -18,9 +18,10 @@ import (
 )
 
 type Glacier struct {
-	Bucket string
-	Client *s3.Client
-	Poll   time.Duration
+	StageDir string
+	Bucket   string
+	Client   *s3.Client
+	Poll     time.Duration
 }
 
 // Retrieve submits a Standard retrieval to the upstream archive. It does not
@@ -69,7 +70,12 @@ func (g Glacier) Store(ctx context.Context, key string, src io.Reader, size int6
 	if size < 0 || size > 5_000_000_000 {
 		return errors.New("archive size exceeds single PUT limit")
 	}
-	f, err := os.CreateTemp("", "fbs-glacier-stage-")
+	if g.StageDir != "" {
+		if err := os.MkdirAll(g.StageDir, 0700); err != nil {
+			return err
+		}
+	}
+	f, err := os.CreateTemp(g.StageDir, "fbs-glacier-stage-")
 	if err != nil {
 		return err
 	}

@@ -51,6 +51,9 @@ func TestArchiveTransitionAndRestore(t *testing.T) {
 		}
 	}
 	testRead(403)
+	if r := env.do(t, http.MethodHead, obj, "", map[string]string{"If-Match": "\"wrong\""}); r.Code != http.StatusPreconditionFailed {
+		t.Fatalf("conditional archive HEAD returned %d", r.Code)
+	}
 	restore := `<RestoreRequest><Days>1</Days></RestoreRequest>`
 	if r := env.do(t, http.MethodPost, obj+"?restore", restore, nil); r.Code != 202 {
 		t.Fatal(r.Code, r.Body)

@@ -163,3 +163,30 @@ func TestReconcileMultipartTmpIgnoresMissingMultipartDir(t *testing.T) {
 		t.Fatalf("ReconcileMultipartTmp() error = %v", err)
 	}
 }
+
+func TestReconcilePreservesPublishedArchiveRestore(t *testing.T) {
+	eng, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	area := filepath.Join(eng.dataDir, tempDirectory, "archive-restore")
+	if err = os.MkdirAll(area, 0700); err != nil {
+		t.Fatal(err)
+	}
+	published := filepath.Join(area, strings.Repeat("a", 64))
+	unfinished := filepath.Join(area, ".restore-interrupted")
+	for _, p := range []string{published, unfinished} {
+		if err = os.WriteFile(p, []byte("test"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = eng.Reconcile(t.Context(), func(string) ([]string, error) { return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(published); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(unfinished); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unfinished upload remains: %v", err)
+	}
+}

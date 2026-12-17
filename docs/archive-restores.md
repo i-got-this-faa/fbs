@@ -26,3 +26,9 @@ GET returns InvalidObjectState. A successful restore stages a local temporary
 online copy; standalone online objects stay directly readable. Re-request to
 extend an active restored copy or retry an interrupted restore. FBS expires its
 copy at the UTC day boundary; AWS separately manages its provider-side copy.
+
+FBS admits up to two simultaneous restores and reserves at most 20 GB of its
+data volume for in-progress and unexpired copies. An exhausted limit returns
+`SlowDown`; retry after another restore completes or a stored copy expires.
+Allow separate headroom for the worker’s single archive upload staging file
+(up to 5 GB). Unfinished staging files are removed during startup.

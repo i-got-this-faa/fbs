@@ -85,8 +85,11 @@ func (h *ObjectHandlers) transitionPass(ctx context.Context, disk storage.DiskEn
 				} else {
 					_, err = lifecycle.Move(ctx, source, lifecycle.OnlineClass, transitionDisk{disk, bucket, o.Key}, publisher)
 				}
-				if err != nil && firstErr == nil {
-					firstErr = err
+				if err != nil {
+					h.logError("transition object", err, bucket, o.Key, o.StoragePath)
+					if firstErr == nil {
+						firstErr = err
+					}
 				}
 			}
 			if !more || len(objects) == 0 {

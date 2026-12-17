@@ -65,7 +65,14 @@ func NewConfigured(dataDir, file string) (DiskEngine, error) {
 		if root == v.Mount || strings.HasPrefix(root+"/", v.Mount+"/") || strings.HasPrefix(v.Mount+"/", strings.TrimSuffix(root, "/")+"/") {
 			return nil, fmt.Errorf("NAS mount and local data directory must not overlap")
 		}
+		for mount := range mounts {
+			if strings.HasPrefix(v.Mount+"/", mount+"/") || strings.HasPrefix(mount+"/", v.Mount+"/") {
+				return nil, fmt.Errorf("NAS mounts %q and %q must not overlap", v.Mount, mount)
+			}
+		}
 		mounts[v.Mount] = true
+	}
+	for id, v := range cfg.Targets {
 		open, err := mountedData(id, v.Mount, v.Source)
 		if err != nil {
 			return nil, err

@@ -44,7 +44,16 @@ func (h *ObjectHandlers) openStoredObject(ctx context.Context, obj *metadata.Obj
 		}
 		return file, err
 	}
-	return h.Storage.Open(ctx, obj.StoragePath)
+	file, err := h.Storage.Open(ctx, obj.StoragePath)
+	if !errors.Is(err, storage.ErrNotFound) || h.Lifecycle == nil {
+		return file, err
+	}
+	// A transition changes backing paths without changing the generation.
+	current, lookupErr := h.Objects.GetByKey(ctx, obj.BucketName, obj.Key)
+	if lookupErr != nil || current.ID != obj.ID || current.StoragePath == obj.StoragePath {
+		return nil, err
+	}
+	return h.Storage.Open(ctx, current.StoragePath)
 }
 
 func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Request, bucketName, key string) (*metadata.Object, bool) {
@@ -77,7 +86,10 @@ func (h *ObjectHandlers) serveObject(w http.ResponseWriter, r *http.Request, obj
 		h.setRestoreHeader(w, obj)
 		if r.Method == http.MethodHead {
 			setObjectHeaders(w, obj, cacheControl, responseContentDisposition)
-			w.WriteHeader(http.StatusOK)
+			if w.Header().Get("Content-Type") == "" {
+				w.Header().Set("Content-Type", "application/octet-stream")
+			}
+			http.ServeContent(w, r, obj.Key, obj.UpdatedAt.UTC(), io.NewSectionReader(nil, 0, obj.Size))
 			return
 		}
 	}

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/hex"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -101,6 +102,13 @@ func purgeTmp(ctx context.Context, root *os.Root) error {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if filepath.ToSlash(filepath.Dir(path)) == tempDirectory+"/archive-restore" {
+			if name := filepath.Base(path); len(name) == 64 {
+				if _, err := hex.DecodeString(name); err == nil {
+					return nil
+				}
+			}
 		}
 		if err := root.Remove(filepath.FromSlash(path)); err != nil && !os.IsNotExist(err) {
 			return err

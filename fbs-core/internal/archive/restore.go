@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -15,6 +16,11 @@ import (
 )
 
 var ErrUnavailable = errors.New("archive object must be restored before reading")
+var ErrCapacity = errors.New("archive restore capacity exhausted")
+
+const maxRestoreBytes int64 = 20_000_000_000
+const maxPendingRestores = 2
+
 var ErrInProgress = errors.New("archive restoration already in progress")
 
 type Item struct {
@@ -26,7 +32,7 @@ type Cache struct {
 	Dir     string
 	Now     func() time.Time
 	mu      sync.Mutex
-	pending map[string]bool
+	pending map[string]int64
 }
 
 func (c *Cache) now() time.Time {
@@ -57,7 +63,8 @@ func (c *Cache) Status(item Item) (pending bool, expiry time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	path := c.path(item)
-	return c.pending[path], c.status(path)
+	_, pending = c.pending[path]
+	return pending, c.status(path)
 }
 
 func (c *Cache) Open(item Item) (*os.File, error) {
@@ -83,7 +90,7 @@ func (c *Cache) Restore(ctx context.Context, item Item, days int, retrieve func(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	path := c.path(item)
-	if c.pending[path] {
+	if _, pending := c.pending[path]; pending {
 		return false, ErrInProgress
 	}
 	expiry := func() time.Time {
@@ -97,27 +104,41 @@ func (c *Cache) Restore(ctx context.Context, item Item, days int, retrieve func(
 		return false, err
 	}
 	if c.pending == nil {
-		c.pending = map[string]bool{}
+		c.pending = map[string]int64{}
 	}
-	c.pending[path] = true
+	if len(c.pending) >= maxPendingRestores {
+		return false, ErrCapacity
+	}
+	used, err := c.activeBytes()
+	if err != nil {
+		return false, err
+	}
+	if item.Size > maxRestoreBytes-used {
+		return false, ErrCapacity
+	}
+	c.pending[path] = item.Size
 	go func() {
 		defer func() { c.mu.Lock(); delete(c.pending, path); c.mu.Unlock() }()
+		failed := func(err error) { slog.Error("archive restore failed", "generation", item.Generation, "error", err) }
 		ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
 		defer cancel()
 		src, err := retrieve(ctx)
 		if err != nil {
+			failed(err)
 			return
 		}
 		defer src.Close()
 		f, err := os.CreateTemp(c.Dir, ".restore-*")
 		if err != nil {
+			failed(err)
 			return
 		}
 		defer os.Remove(f.Name())
 		digest := sha256.New()
-		n, err := io.Copy(io.MultiWriter(f, digest), src)
+		n, err := io.Copy(io.MultiWriter(f, digest), io.LimitReader(src, item.Size+1))
 		if err != nil || n != item.Size || (item.SHA256 != "" && item.SHA256 != base64.StdEncoding.EncodeToString(digest.Sum(nil))) || ctx.Err() != nil {
 			_ = f.Close()
+			failed(errors.New("restore write, cancellation or integrity check failed"))
 			return
 		}
 		if err := f.Sync(); err != nil {
@@ -134,7 +155,9 @@ func (c *Cache) Restore(ctx context.Context, item Item, days int, retrieve func(
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if ctx.Err() == nil {
-			_ = os.Rename(f.Name(), path)
+			if err := os.Rename(f.Name(), path); err != nil {
+				failed(err)
+			}
 		}
 	}()
 	return false, nil
@@ -174,4 +197,35 @@ func (c *Cache) SweepExpired() error {
 		}
 	}
 	return nil
+}
+
+func (c *Cache) activeBytes() (int64, error) {
+	var used int64
+	for _, n := range c.pending {
+		used += n
+	}
+	items, err := os.ReadDir(c.Dir)
+	if err != nil {
+		return 0, err
+	}
+	for _, item := range items {
+		name := item.Name()
+		if item.IsDir() || len(name) != 64 {
+			continue
+		}
+		if _, err := hex.DecodeString(name); err != nil {
+			continue
+		}
+		if _, pending := c.pending[filepath.Join(c.Dir, name)]; pending {
+			continue
+		}
+		info, err := item.Info()
+		if err != nil {
+			return 0, err
+		}
+		if c.now().Before(info.ModTime()) {
+			used += info.Size()
+		}
+	}
+	return used, nil
 }

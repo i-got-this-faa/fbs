@@ -23,7 +23,7 @@
           pname = "fbs-core";
           version = "0.3.2";
           src = ./fbs-core;
-          vendorHash = "sha256-l7k8U8l4WyHIaHUIJIKjM5OZvzwGy+MfUXPWbrCOHDw=";
+          vendorHash = "sha256-q+kY9ucH5LqTCp2ft33kh9NAhpcr+UTRiLC5q9oAh8w=";
           subPackages = [ "./cmd/server" ];
           tags = [ "osusergo" "netgo" ];
           ldflags = [ "-s" "-w" ];

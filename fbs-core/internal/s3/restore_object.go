@@ -89,6 +89,10 @@ func (h *ObjectHandlers) RestoreObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hit, err := h.ArchiveCache.Restore(context.WithoutCancel(r.Context()), archiveItem(obj), req.Days, func(ctx context.Context) (io.ReadCloser, error) { return h.RetrieveArchive(ctx, obj) })
+	if errors.Is(err, archive.ErrCapacity) {
+		WriteS3Error(w, r, http.StatusServiceUnavailable, "SlowDown", "Archive restore capacity is temporarily unavailable.")
+		return
+	}
 	if errors.Is(err, archive.ErrInProgress) {
 		WriteS3Error(w, r, http.StatusConflict, "RestoreAlreadyInProgress", "Object restore is already in progress.")
 		return

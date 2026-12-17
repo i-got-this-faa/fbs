@@ -60,7 +60,7 @@ func configureArchive(ctx context.Context, objects *s3.ObjectHandlers, store sto
 	if awsCfg.Region == "" {
 		return nil, errors.New("set AWS_REGION for archive storage")
 	}
-	backend := &archive.Glacier{Bucket: bucket, Client: awss3.NewFromConfig(awsCfg)}
+	backend := &archive.Glacier{Bucket: bucket, Client: awss3.NewFromConfig(awsCfg), StageDir: filepath.Join(dataDir, ".tmp", "archive-upload")}
 	objects.ArchiveCache = &archive.Cache{Dir: filepath.Join(dataDir, ".tmp", "archive-restore")}
 	objects.RetrieveArchive = func(ctx context.Context, o *metadata.Object) (io.ReadCloser, error) {
 		key, _ := archive.Key(o.StoragePath)

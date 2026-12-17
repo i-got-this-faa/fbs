@@ -101,6 +101,15 @@ func TestMountedTargetRoundTrip(t *testing.T) {
 	if e := d.Reconcile(c, func(string) ([]string, error) { return []string{p}, nil }); e != nil {
 		t.Fatal(e)
 	}
+	f, e = d.Read(c, p)
+	if e != nil {
+		t.Fatalf("reconcile removed live NAS object: %v", e)
+	}
+	b, e = io.ReadAll(f)
+	f.Close()
+	if e != nil || string(b) != "payload" {
+		t.Fatalf("post-reconcile read %q, %v", b, e)
+	}
 	if _, e := os.Stat(shadow); !os.IsNotExist(e) {
 		t.Fatal("remote metadata retained orphan on local disk")
 	}
@@ -115,5 +124,16 @@ func TestMountedTargetRoundTrip(t *testing.T) {
 	}
 	if _, e := os.Stat(shadow); e != nil {
 		t.Fatal("local file incorrectly deleted")
+	}
+}
+
+func TestRejectNestedMountsBeforeOpening(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "nas.json")
+	if err := os.WriteFile(cfg, []byte(`{"targets":{"outer":{"mount":"/mnt/fbs-outer","source":"one"},"inner":{"mount":"/mnt/fbs-outer/.fbs-outer/nested","source":"two"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewConfigured(t.TempDir(), cfg)
+	if err == nil || !strings.Contains(err.Error(), "must not overlap") {
+		t.Fatalf("expected mount overlap error; got %v", err)
 	}
 }
