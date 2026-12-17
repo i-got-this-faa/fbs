@@ -124,7 +124,7 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	storagePath, size, err := h.Storage.Write(r.Context(), bucketName, key, pipeline.Reader(r.Body))
+	storagePath, size, err := storage.WriteForClass(r.Context(), h.Storage, storageClass, bucketName, key, pipeline.Reader(r.Body))
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, bucketName, key, "")
 		return

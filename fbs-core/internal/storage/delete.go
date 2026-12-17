@@ -19,7 +19,7 @@ func (e *engine) Delete(ctx context.Context, storagePath string) error {
 	if err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(e.dataDir)
+	root, err := e.openRoot()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -56,7 +56,7 @@ func (e *engine) DeleteUploadParts(ctx context.Context, uploadID string) error {
 		return err
 	}
 
-	root, err := os.OpenRoot(e.dataDir)
+	root, err := e.openRoot()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil

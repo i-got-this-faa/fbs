@@ -24,7 +24,7 @@ func (e *engine) Open(ctx context.Context, storagePath string) (*os.File, error)
 	if err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(e.dataDir)
+	root, err := e.openRoot()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, ErrNotFound

@@ -13,12 +13,15 @@ func (e *engine) Reconcile(ctx context.Context, knownObjects func(bucketName str
 		return err
 	}
 
-	root, err := os.OpenRoot(e.dataDir)
+	root, err := e.openRoot()
 	if err != nil {
 		return err
 	}
 	defer root.Close()
+	return reconcileRoot(ctx, root, knownObjects)
+}
 
+func reconcileRoot(ctx context.Context, root *os.Root, knownObjects func(string) ([]string, error)) error {
 	if err := purgeTmp(ctx, root); err != nil {
 		return err
 	}
@@ -127,7 +130,7 @@ func (e *engine) ReconcileMultipartTmp(ctx context.Context, knownUploadIDs func(
 		return err
 	}
 
-	root, err := os.OpenRoot(e.dataDir)
+	root, err := e.openRoot()
 	if err != nil {
 		return err
 	}

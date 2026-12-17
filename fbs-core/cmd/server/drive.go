@@ -32,6 +32,8 @@ type driveDisk struct {
 	drive *gdrive.Client
 }
 
+func (d *driveDisk) UnderlyingDisk() storage.DiskEngine { return d.DiskEngine }
+
 func (d *driveDisk) Delete(ctx context.Context, path string) error {
 	if id, ok := strings.CutPrefix(path, metadata.DrivePathPrefix); ok {
 		return d.drive.Delete(ctx, id)
