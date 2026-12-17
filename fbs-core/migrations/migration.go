@@ -302,6 +302,22 @@ CREATE INDEX IF NOT EXISTS idx_drive_uploads_expiry ON drive_uploads(expires_at)
 			return addColumnIfMissing(tx, "multipart_uploads", "storage_target", "TEXT", "''")
 		},
 	},
+	{
+		version: 16,
+		name:    "online lifecycle transition rules and reclamation",
+		sql: `CREATE TABLE IF NOT EXISTS lifecycle_rules (
+		    bucket_name TEXT PRIMARY KEY REFERENCES buckets(name) ON DELETE CASCADE,
+		    document BLOB NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS lifecycle_garbage (storage_path TEXT PRIMARY KEY);
+		CREATE INDEX IF NOT EXISTS idx_objects_storage_path ON objects(storage_path);
+		CREATE TRIGGER IF NOT EXISTS queue_online_lifecycle_delete
+		AFTER DELETE ON objects FOR EACH ROW
+		WHEN OLD.storage_class = 'STANDARD_IA' AND OLD.storage_path NOT LIKE 'gdrive:%'
+		BEGIN
+		    INSERT OR IGNORE INTO lifecycle_garbage(storage_path) VALUES(OLD.storage_path);
+		END;`,
+	},
 }
 
 // validSQLIdentifier matches simple SQLite identifiers: letter/digit/underscore,

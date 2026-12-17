@@ -22,23 +22,25 @@ import (
 )
 
 type ObjectHandlers struct {
-	Users            metadata.UserRepository
-	Buckets          metadata.BucketRepository
-	Objects          metadata.ObjectRepository
-	Activity         metadata.ActivityRepository
-	MultipartUploads metadata.MultipartUploadRepository
-	Grants           metadata.GrantRepository
-	Authz            *authz.Evaluator
-	Storage          storage.DiskEngine
-	Now              func() time.Time
-	NewID            func() string
-	Logger           *slog.Logger
-	S3CacheControl   string
-	WriteTimeout     time.Duration // zero leaves the server's write deadline unchanged
-	PublicReadSigner *publicread.Signer
-	ShareLinks       metadata.ShareLinkRepository
-	Drive            driveObjectReader
-	MinPartSize      int64 // zero means default 5 MiB
+	Lifecycle         *metadata.LifecycleRepository
+	OnlineTransitions bool
+	Users             metadata.UserRepository
+	Buckets           metadata.BucketRepository
+	Objects           metadata.ObjectRepository
+	Activity          metadata.ActivityRepository
+	MultipartUploads  metadata.MultipartUploadRepository
+	Grants            metadata.GrantRepository
+	Authz             *authz.Evaluator
+	Storage           storage.DiskEngine
+	Now               func() time.Time
+	NewID             func() string
+	Logger            *slog.Logger
+	S3CacheControl    string
+	WriteTimeout      time.Duration // zero leaves the server's write deadline unchanged
+	PublicReadSigner  *publicread.Signer
+	ShareLinks        metadata.ShareLinkRepository
+	Drive             driveObjectReader
+	MinPartSize       int64 // zero means default 5 MiB
 
 	uploadLocksMu sync.Mutex
 	uploadLocks   map[string]*uploadLock

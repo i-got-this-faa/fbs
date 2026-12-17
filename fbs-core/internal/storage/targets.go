@@ -95,6 +95,20 @@ func Underlying(d DiskEngine) DiskEngine {
 	}
 	return d
 }
+func HasDistinctTarget(d DiskEngine, from, to string) bool {
+	td, ok := Underlying(d).(*targetDisk)
+	if !ok {
+		return false
+	}
+	if from == "" {
+		from = "STANDARD"
+	}
+	if to == "" {
+		to = "STANDARD"
+	}
+	return td.classes[from] != td.classes[to]
+}
+
 func WriteForClass(ctx context.Context, d DiskEngine, class, bucket, key string, r io.Reader) (string, int64, error) {
 	if d, ok := Underlying(d).(*targetDisk); ok {
 		if class == "" {
