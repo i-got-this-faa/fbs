@@ -1,15 +1,15 @@
 ---
 import '../styles/global.css';
+import { canonicalUrl } from '../lib/seo';
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from '../lib/site';
 
 interface Props {
   title: string;
   description?: string;
 }
 
-const {
-  title,
-  description = 'FBS is a self-hosted, lightweight S3-compatible object storage engine built in Go. Designed for homelabs and single-node deployments.'
-} = Astro.props;
+const { title, description = SITE_DESCRIPTION } = Astro.props;
+const canonical = canonicalUrl(Astro.url.pathname, SITE_URL);
 ---
 
 <!DOCTYPE html>
@@ -20,6 +20,15 @@ const {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="description" content={description} />
+  <link rel="canonical" href={canonical} />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content={SITE_NAME} />
+  <meta property="og:title" content={title} />
+  <meta property="og:description" content={description} />
+  <meta property="og:url" content={canonical} />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content={title} />
+  <meta name="twitter:description" content={description} />
   <style is:inline>
     html,
     body {

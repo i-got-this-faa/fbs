@@ -76,6 +76,51 @@ test('resumes at the acknowledged offset and retries completion without uploadin
 	expect(requests.filter((request) => request.url === drive)).toHaveLength(3);
 });
 
+test('recovers lost final responses without starting a second Drive session', async () => {
+	const complete = `${fbs}/api/management/drive/uploads/${session.upload_id}/complete`;
+	const requests: string[] = [];
+	let completions = 0;
+	let uploadedBody: string | undefined;
+	mockFetch(async (input, init) => {
+		const request = new Request(input, init);
+		requests.push(request.url);
+		if (request.url === `${fbs}/api/management/drive/uploads`) {
+			return Response.json(session);
+		}
+		if (request.url === drive) {
+			const range = request.headers.get('Content-Range');
+			if (range === 'bytes 0-4/5') {
+				uploadedBody = await request.text();
+				throw new TypeError('Drive committed the file but its final response was lost');
+			}
+			if (range === 'bytes */5') {
+				expect(request.body).toBeNull();
+				return Response.json({}, { status: 200 });
+			}
+		}
+		if (request.url === complete) {
+			if (++completions === 1) {
+				throw new TypeError('FBS committed the object but its response was lost');
+			}
+			return new Response(null, { status: 204 });
+		}
+		throw new Error(`Unexpected request: ${request.method} ${request.url}`);
+	});
+
+	await new FbsApiClient(fbs, 'fbs-token').uploadObject(
+		{ bucket: 'media', key: 'hello.txt', body: 'hello' },
+		{ onCompletionError: async () => 'retry' }
+	);
+	expect(uploadedBody).toBe('hello');
+	expect(requests).toEqual([
+		`${fbs}/api/management/drive/uploads`,
+		drive,
+		drive,
+		complete,
+		complete
+	]);
+});
+
 test('falls back to S3 only when Drive is disabled or the bucket uses local storage', async () => {
 	const client = new FbsApiClient(fbs, 'fbs-token');
 	const request = { bucket: 'media', key: 'a.txt', body: 'text' };
