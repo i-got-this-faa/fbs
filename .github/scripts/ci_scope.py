@@ -80,6 +80,13 @@ def main():
     )
     jobs = set(ALL_SCOPES) if paths is None else affected_jobs(paths)
     outputs = "".join(f"{job}={str(job in jobs).lower()}\n" for job in SCOPES)
+    # Keep ARM emulation off unrelated workflows and unknown root files, without
+    # changing the existing fail-open behavior of the other CI jobs.
+    image_inputs = (p for p in paths or () if p.startswith(("fbs-core/", "fbs-web/"))
+                    or p in {"Dockerfile", ".dockerignore", ".github/workflows/ci.yml",
+                             ".github/workflows/docker-publish.yml", ".github/scripts/ci_scope.py"})
+    arm64 = paths is None or "docker" in affected_jobs(image_inputs)
+    outputs += f"docker_arm64={str(arm64).lower()}\n"
     print(outputs, end="")
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:
