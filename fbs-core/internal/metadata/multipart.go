@@ -16,6 +16,8 @@ type MultipartUpload struct {
 	BucketName        string
 	Key               string
 	ContentType       string
+	StorageClass      string
+	StorageTarget     string
 	ChecksumAlgorithm string
 	Status            MultipartUploadStatus
 	CreatedAt         time.Time
@@ -102,11 +104,14 @@ func NewMultipartUploadRepository(db *sql.DB) MultipartUploadRepository {
 
 func (r *sqliteMultipartUploadRepository) Create(ctx context.Context, upload *MultipartUpload) error {
 	const q = `
-		INSERT INTO multipart_uploads (id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		INSERT INTO multipart_uploads (id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	if upload.ContentType == "" {
 		upload.ContentType = "application/octet-stream"
+	}
+	if upload.StorageClass == "" {
+		upload.StorageClass = StorageClassStandard
 	}
 	if upload.Status == "" {
 		upload.Status = MultipartUploadStatusActive
@@ -136,6 +141,8 @@ func (r *sqliteMultipartUploadRepository) Create(ctx context.Context, upload *Mu
 		upload.StatusUpdatedAt.UTC(),
 		upload.ChecksumAlgorithm,
 		string(metaJSON),
+		upload.StorageClass,
+		upload.StorageTarget,
 	)
 	if err != nil {
 		return fmt.Errorf("create multipart upload: %w", err)
@@ -146,7 +153,7 @@ func (r *sqliteMultipartUploadRepository) Create(ctx context.Context, upload *Mu
 
 func (r *sqliteMultipartUploadRepository) GetByID(ctx context.Context, id string) (*MultipartUpload, error) {
 	const q = `
-		SELECT id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata
+		SELECT id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target
 		FROM multipart_uploads
 		WHERE id = ?`
 
@@ -175,7 +182,7 @@ func (r *sqliteMultipartUploadRepository) Delete(ctx context.Context, id string)
 
 func (r *sqliteMultipartUploadRepository) ListStale(ctx context.Context, olderThan time.Time) ([]MultipartUpload, error) {
 	const q = `
-		SELECT id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata
+		SELECT id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target
 		FROM multipart_uploads
 		WHERE (status = ? AND created_at < ?)
 		   OR (status <> ? AND status_updated_at < ?)
@@ -493,7 +500,7 @@ func (r *sqliteMultipartUploadRepository) ListByBucket(ctx context.Context, buck
 	}
 
 	const q = `
-		SELECT id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata
+		SELECT id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target
 		FROM multipart_uploads
 		WHERE bucket_name = ?
 		  AND status = 'active'
@@ -539,7 +546,7 @@ func scanMultipartUpload(row rowScanner) (*MultipartUpload, error) {
 	var createdAt, statusUpdatedAt string
 	var metaStr, checksumAlgorithm sql.NullString
 
-	err := row.Scan(&u.ID, &u.BucketName, &u.Key, &u.ContentType, &u.Status, &createdAt, &statusUpdatedAt, &checksumAlgorithm, &metaStr)
+	err := row.Scan(&u.ID, &u.BucketName, &u.Key, &u.ContentType, &u.Status, &createdAt, &statusUpdatedAt, &checksumAlgorithm, &metaStr, &u.StorageClass, &u.StorageTarget)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrMultipartUploadNotFound
 	}

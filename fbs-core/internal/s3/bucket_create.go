@@ -59,10 +59,24 @@ func (h *ObjectHandlers) CreateBucket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// FBS extension: owners can choose an initial bucket placement policy.
+	const defaultClassHeader = "x-fbs-default-storage-class"
+	defaultClass := metadata.StorageClassStandard
+	if values := r.Header.Values(defaultClassHeader); len(values) > 0 {
+		if !requireSignedHeader(w, r, defaultClassHeader) {
+			return
+		}
+		if len(values) != 1 || (values[0] != metadata.StorageClassStandard && values[0] != metadata.StorageClassStandardIA) {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidStorageClass, messageInvalidStorageClass)
+			return
+		}
+		defaultClass = values[0]
+	}
 	if err := h.Buckets.Create(r.Context(), &metadata.Bucket{
-		Name:      bucketName,
-		OwnerID:   ownerID,
-		CreatedAt: h.now(),
+		DefaultStorageClass: defaultClass,
+		Name:                bucketName,
+		OwnerID:             ownerID,
+		CreatedAt:           h.now(),
 	}); err != nil {
 		if existingBucket, lookupErr := h.Buckets.GetByName(r.Context(), bucketName); lookupErr == nil {
 			h.writeCreateBucketConflict(w, r, existingBucket, ownerID)

@@ -165,7 +165,7 @@ def main():
     )
     verify_regression(
         "legacy multipart NULL upgrade", "internal/metadata/multipart.go",
-        "&checksumAlgorithm, &metaStr)", "&u.ChecksumAlgorithm, &metaStr)",
+        "&checksumAlgorithm, &metaStr, &u.StorageClass", "&u.ChecksumAlgorithm, &metaStr, &u.StorageClass",
         "./internal/metadata", "^TestLegacyMultipartUpgradeRemainsReadable$",
         "converting NULL to string is unsupported",
     )

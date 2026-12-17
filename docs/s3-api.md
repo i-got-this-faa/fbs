@@ -170,3 +170,9 @@ Requests for these features currently return S3-style not-implemented behavior:
 - Listing active multipart uploads through bucket-level `?uploads`.
 - Operations not listed above.
 
+
+For a new bucket, FBS also accepts the signed `x-fbs-default-storage-class`
+header on CreateBucket. It defaults to `STANDARD`. PutObject, CopyObject and
+CreateMultipartUpload use the destination bucket default unless the request
+specifies a storage class. Multipart initiation pins the physical target until
+completion or abort; changing a class mapping only affects new writes.
