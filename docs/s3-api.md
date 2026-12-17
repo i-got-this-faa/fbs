@@ -39,14 +39,17 @@ After authentication, each data-plane operation is authorized through a fixed ac
 | Delete object | `DELETE /{bucket}/{key}` | Idempotent success for missing objects. |
 | Copy object | `PUT /{bucket}/{key}` with `x-amz-copy-source` | Supports copy and content-type replacement via `x-amz-metadata-directive`. |
 
-Single-part PutObject accepts `x-amz-storage-class` values `STANDARD` and
-`STANDARD_IA`. Header omission defaults to `STANDARD`, including on existing
-objects and buckets. Both classes currently use local storage; this does not
-enable placement policies, pricing, lifecycle transitions or archival restores.
-Other values return HTTP 400 `InvalidStorageClass`. GET and HEAD report
-`x-amz-storage-class` only on non-Standard objects, while listings include the
-class for every object. Explicit class selection on multipart and CopyObject is
-not implemented yet.
+PutObject, CopyObject, and CreateMultipartUpload accept `x-amz-storage-class`
+values `STANDARD` and `STANDARD_IA`. If omitted, the destination bucket default
+applies. New buckets default to `STANDARD`; use the signed
+`x-fbs-default-storage-class` header on CreateBucket to choose another default.
+Existing objects and buckets are migrated as `STANDARD`. Other values return
+HTTP 400 `InvalidStorageClass`. GET and HEAD report `x-amz-storage-class` only
+on non-Standard objects, while listings include the class for every object.
+
+Configured NAS mappings select a physical target for new writes. Multipart
+uploads retain the class and target selected at initiation until completion or
+abort, even if the mapping changes.
 
 Object reads return:
 
@@ -170,9 +173,3 @@ Requests for these features currently return S3-style not-implemented behavior:
 - Listing active multipart uploads through bucket-level `?uploads`.
 - Operations not listed above.
 
-
-For a new bucket, FBS also accepts the signed `x-fbs-default-storage-class`
-header on CreateBucket. It defaults to `STANDARD`. PutObject, CopyObject and
-CreateMultipartUpload use the destination bucket default unless the request
-specifies a storage class. Multipart initiation pins the physical target until
-completion or abort; changing a class mapping only affects new writes.
