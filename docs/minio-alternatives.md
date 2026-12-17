@@ -81,7 +81,7 @@ const s3 = new S3Client({
 });
 ```
 
-FBS does not support the following S3 features. Do not rely on a single error response to detect unsupported operations. See [Unsupported S3 Features](./s3-api.md#unsupported-s3-features):
+FBS does not support the following S3 features. Do not probe support on live data. Unsupported operations do not always return an error: an object tagging request can be treated as an ordinary object write or delete. See [Unsupported S3 Features](./s3-api.md#unsupported-s3-features):
 
 - Bucket versioning and object version IDs in copy sources.
 - ACL operations.
@@ -94,7 +94,7 @@ Garage, SeaweedFS, and RustFS also offer S3-compatible APIs, so the same approac
 
 FBS does not read MinIO's data directory. Use separate S3 clients for the source and destination endpoints, each with its own credentials. Create the destination bucket first. List the source bucket with paginated `ListObjectsV2`, then read each current object with `GetObject` and upload its bytes to FBS under the exact same key. Pass the source `Content-Type` and user metadata (`x-amz-meta-*`) explicitly to the destination upload, including when initiating a multipart upload for a large object. Do not use a destination-side `CopyObject` to copy from a different server.
 
-Avoid downloading a bucket into a directory and re-uploading it: that drops the original `Content-Type` and custom metadata and cannot represent keys such as `a` and `a/b` together. Try the API-based copy on a small bucket first. Compare exact keys, object sizes, and `HeadObject` metadata, and verify contents before retiring the source. If FBS rejects a key, report it and plan an explicit rename instead of silently skipping or rewriting it.
+Avoid downloading a bucket into a directory and re-uploading it: that drops the original `Content-Type` and custom metadata and cannot represent keys such as `a` and `a/b` together. Try the API-based copy on a small bucket first. Stop writes and deletes on MinIO before the final synchronization and verification, and keep them stopped until clients have switched to FBS. Compare exact keys, object sizes, and `HeadObject` metadata, and verify contents before retiring the source. If FBS rejects a key, report it and plan an explicit rename instead of silently skipping or rewriting it.
 
 Bucket policies, ACLs, and old object versions do not carry over. Recreate access with users and grants through the [Management API](./management-api.md).
 
