@@ -39,6 +39,15 @@ After authentication, each data-plane operation is authorized through a fixed ac
 | Delete object | `DELETE /{bucket}/{key}` | Idempotent success for missing objects. |
 | Copy object | `PUT /{bucket}/{key}` with `x-amz-copy-source` | Supports copy and content-type replacement via `x-amz-metadata-directive`. |
 
+Single-part PutObject accepts `x-amz-storage-class` values `STANDARD` and
+`STANDARD_IA`. Header omission defaults to `STANDARD`, including on existing
+objects and buckets. Both classes currently use local storage; this does not
+enable placement policies, pricing, lifecycle transitions or archival restores.
+Other values return HTTP 400 `InvalidStorageClass`. GET and HEAD report
+`x-amz-storage-class` only on non-Standard objects, while listings include the
+class for every object. Explicit class selection on multipart and CopyObject is
+not implemented yet.
+
 Object reads return:
 
 - `ETag`

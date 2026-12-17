@@ -282,6 +282,13 @@ CREATE TABLE IF NOT EXISTS drive_uploads (
 CREATE INDEX IF NOT EXISTS idx_drive_uploads_expiry ON drive_uploads(expires_at);
 `,
 	},
+	{
+		version: 14,
+		name:    "persist object storage class",
+		run: func(tx *sql.Tx) error {
+			return addColumnIfMissing(tx, "objects", "storage_class", "TEXT", "'STANDARD'")
+		},
+	},
 }
 
 // validSQLIdentifier matches simple SQLite identifiers: letter/digit/underscore,

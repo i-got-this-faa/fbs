@@ -105,6 +105,15 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(r.Header.Values(storageClassHeader)) != 0 && !requireSignedHeader(w, r, storageClassHeader) {
+		return
+	}
+	storageClass, err := parseStorageClass(r)
+	if err != nil {
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidStorageClass, messageInvalidStorageClass)
+		return
+	}
+
 	pipeline, err := newChecksumPipeline(r)
 	if err != nil {
 		if errors.Is(err, errInvalidDigest) {
@@ -141,6 +150,7 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		ETag:              pipeline.ETag(),
 		ContentType:       contentType,
 		StoragePath:       storagePath,
+		StorageClass:      storageClass,
 		CreatedAt:         now,
 		UpdatedAt:         now,
 		UserMetadata:      parseMetadataHeaders(r),
@@ -298,7 +308,7 @@ func (h *ObjectHandlers) GetObjectAttributes(w http.ResponseWriter, r *http.Requ
 		result.ObjectSize = &obj.Size
 	}
 	if requested["storageclass"] {
-		result.StorageClass = "STANDARD"
+		result.StorageClass = obj.EffectiveStorageClass()
 	}
 	result.ObjectParts = objectParts
 	result.Checksum = checksum

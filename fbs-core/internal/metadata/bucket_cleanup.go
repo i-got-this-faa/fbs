@@ -51,7 +51,7 @@ func deleteBucketObjects(ctx context.Context, tx *immediateTransaction, name str
 	const q = `DELETE FROM objects WHERE bucket_name = ?
 RETURNING id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
           is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme,
-          checksum_sha1, checksum_sha256, user_metadata`
+          checksum_sha1, checksum_sha256, user_metadata, storage_class`
 	rows, err := tx.QueryContext(ctx, q, name)
 	if err != nil {
 		return nil, fmt.Errorf("delete bucket objects: %w", err)
