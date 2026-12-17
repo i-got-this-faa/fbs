@@ -13,6 +13,10 @@ func TestLifecycleRejectsStaleSourceAndRule(t *testing.T) {
 			ctx := t.Context()
 			db := openTestDB(t)
 			bucket := insertTestBucket(t, db)
+			identity, err := NewBucketRepository(db).GetByName(t.Context(), bucket)
+			if err != nil {
+				t.Fatal(err)
+			}
 			objects := NewObjectRepository(db)
 			src := newTestObject(bucket, "logs/file")
 			if err := objects.Create(ctx, src); err != nil {
@@ -20,19 +24,19 @@ func TestLifecycleRejectsStaleSourceAndRule(t *testing.T) {
 			}
 			repo := NewLifecycleRepository(db, nil)
 			rule := []byte("source rule")
-			if err := repo.Put(ctx, bucket, rule); err != nil {
+			if err := repo.Put(ctx, identity, rule); err != nil {
 				t.Fatal(err)
 			}
-			var err error
+			err = nil
 			switch interleave {
 			case "overwrite":
 				err = objects.Create(ctx, newTestObject(bucket, src.Key))
 			case "delete":
 				err = objects.Delete(ctx, bucket, src.Key)
 			case "rule removed":
-				err = repo.Delete(ctx, bucket)
+				err = repo.Delete(ctx, identity)
 			case "rule changed":
-				err = repo.Put(ctx, bucket, []byte("changed rule"))
+				err = repo.Put(ctx, identity, []byte("changed rule"))
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -50,6 +54,10 @@ func TestLifecycleRejectsStaleSourceAndRule(t *testing.T) {
 func TestLifecycleRetriesCommittedCleanup(t *testing.T) {
 	db := openTestDB(t)
 	bucket := insertTestBucket(t, db)
+	identity, err := NewBucketRepository(db).GetByName(t.Context(), bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
 	objects := NewObjectRepository(db)
 	src := newTestObject(bucket, "logs/file")
 	ctx := t.Context()
@@ -58,7 +66,7 @@ func TestLifecycleRetriesCommittedCleanup(t *testing.T) {
 	}
 	rule := []byte("unchanged rule")
 	repo := NewLifecycleRepository(db, nil)
-	if err := repo.Put(ctx, bucket, rule); err != nil {
+	if err := repo.Put(ctx, identity, rule); err != nil {
 		t.Fatal(err)
 	}
 	ok, err := repo.Publisher(rule).Swap(ctx, lifecycle.Source{Bucket: bucket, Key: src.Key, Generation: src.ID, Location: src.StoragePath}, "STANDARD_IA", "fresh")
@@ -82,5 +90,42 @@ func TestLifecycleRetriesCommittedCleanup(t *testing.T) {
 	}
 	if err := reopened.Reclaim(ctx, func(context.Context, string) error { t.Fatal("unexpected second reclaim"); return nil }); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLifecycleRejectsStaleBucketIdentity(t *testing.T) {
+	ctx := t.Context()
+	db := openTestDB(t)
+	name := insertTestBucket(t, db)
+	bucket, err := NewBucketRepository(db).GetByName(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := *bucket
+	stale.OwnerID = "former-owner"
+	repo := NewLifecycleRepository(db, nil)
+	if err := repo.Put(ctx, &stale, []byte("wrong")); !errors.Is(err, ErrBucketNotFound) {
+		t.Fatalf("stale mutation error = %v", err)
+	}
+}
+
+func TestLifecycleCleanupDoesNotBlockLaterPaths(t *testing.T) {
+	db := openTestDB(t)
+	ctx := t.Context()
+	if _, err := db.ExecContext(ctx, "INSERT INTO lifecycle_garbage VALUES ('blocked'), ('removable')"); err != nil {
+		t.Fatal(err)
+	}
+	offline := errors.New("offline")
+	var removed bool
+	repo := NewLifecycleRepository(db, nil)
+	err := repo.Reclaim(ctx, func(_ context.Context, p string) error {
+		if p == "blocked" {
+			return offline
+		}
+		removed = true
+		return nil
+	})
+	if !errors.Is(err, offline) || !removed {
+		t.Fatalf("later path removed = %v, error = %v", removed, err)
 	}
 }

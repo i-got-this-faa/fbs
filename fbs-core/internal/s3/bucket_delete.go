@@ -44,13 +44,17 @@ func (h *ObjectHandlers) DeleteBucket(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		for _, upload := range uploads {
+			store, ok := h.multipartStorage(w, r, &upload)
+			if !ok {
+				return
+			}
 			if delErr := h.MultipartUploads.Delete(r.Context(), upload.ID); delErr != nil {
 				h.logError("delete multipart upload during bucket deletion", delErr, bucketName, upload.Key, upload.ID)
 				WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
 				return
 			}
 			ctx, cancel := withCleanupTimeout()
-			if storErr := h.Storage.DeleteUploadParts(ctx, upload.ID); storErr != nil {
+			if storErr := store.DeleteUploadParts(ctx, upload.ID); storErr != nil {
 				h.logError("delete upload parts during bucket deletion", storErr, bucketName, upload.Key, upload.ID)
 			}
 			cancel()

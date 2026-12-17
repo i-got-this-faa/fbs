@@ -43,6 +43,11 @@ func TestLifecycleCRUDAndOnlineMove(t *testing.T) {
 		f.Close()
 		t.Fatal("old backing copy not reclaimed")
 	}
+	file, e := env.handlers.openStoredObject(ctx, before)
+	if e != nil {
+		t.Fatal("open after transition using stale metadata", e)
+	}
+	file.Close()
 	if r := env.do(t, http.MethodGet, objURL, "", nil); r.Code != 200 || r.Body.String() != body {
 		t.Fatal("stored bytes not available after transition")
 	}

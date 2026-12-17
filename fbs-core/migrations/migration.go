@@ -309,7 +309,8 @@ CREATE INDEX IF NOT EXISTS idx_drive_uploads_expiry ON drive_uploads(expires_at)
 		    bucket_name TEXT PRIMARY KEY REFERENCES buckets(name) ON DELETE CASCADE,
 		    document BLOB NOT NULL
 		);
-		CREATE TABLE IF NOT EXISTS lifecycle_garbage (storage_path TEXT PRIMARY KEY);`,
+		CREATE TABLE IF NOT EXISTS lifecycle_garbage (storage_path TEXT PRIMARY KEY);
+		CREATE INDEX IF NOT EXISTS idx_objects_storage_path ON objects(storage_path);`,
 	},
 }
 

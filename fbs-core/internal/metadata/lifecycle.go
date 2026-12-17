@@ -16,17 +16,26 @@ type LifecycleRepository struct {
 func NewLifecycleRepository(db *sql.DB, cache *MetadataCache) *LifecycleRepository {
 	return &LifecycleRepository{db, cache}
 }
-func (s *LifecycleRepository) Put(ctx context.Context, b string, raw []byte) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO lifecycle_rules(bucket_name,document) VALUES(?,?) ON CONFLICT(bucket_name) DO UPDATE SET document=excluded.document`, b, raw)
+func (s *LifecycleRepository) Put(ctx context.Context, b *Bucket, raw []byte) error {
+	res, err := s.db.ExecContext(ctx, `INSERT INTO lifecycle_rules(bucket_name,document)
+ SELECT name,? FROM buckets WHERE name=? AND owner_id=? AND created_at=?
+ ON CONFLICT(bucket_name) DO UPDATE SET document=excluded.document`, raw, b.Name, b.OwnerID, b.CreatedAt.UTC())
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return ErrBucketNotFound
+	}
 	return err
 }
-func (s *LifecycleRepository) Get(ctx context.Context, b string) ([]byte, error) {
+func (s *LifecycleRepository) Get(ctx context.Context, b *Bucket) ([]byte, error) {
 	var raw []byte
-	err := s.db.QueryRowContext(ctx, "SELECT document FROM lifecycle_rules WHERE bucket_name=?", b).Scan(&raw)
+	err := s.db.QueryRowContext(ctx, "SELECT document FROM lifecycle_rules JOIN buckets ON bucket_name=name WHERE name=? AND owner_id=? AND created_at=?", b.Name, b.OwnerID, b.CreatedAt.UTC()).Scan(&raw)
 	return raw, err
 }
-func (s *LifecycleRepository) Delete(ctx context.Context, b string) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM lifecycle_rules WHERE bucket_name=?", b)
+func (s *LifecycleRepository) Delete(ctx context.Context, b *Bucket) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM lifecycle_rules WHERE bucket_name=? AND EXISTS(SELECT 1 FROM buckets WHERE name=? AND owner_id=? AND created_at=?)", b.Name, b.Name, b.OwnerID, b.CreatedAt.UTC())
 	return err
 }
 func (s *LifecycleRepository) Next(ctx context.Context, after string) (string, []byte, error) {
@@ -69,11 +78,12 @@ func (p lifecycleSwap) Swap(ctx context.Context, src lifecycle.Source, class, lo
 // unlinking, never unlink a reused path, and retain a failed intent for retry.
 func (s *LifecycleRepository) Reclaim(ctx context.Context, remove func(context.Context, string) error) error {
 	var after string
+	var firstErr error
 	for {
 		var p string
 		err := s.db.QueryRowContext(ctx, `SELECT storage_path FROM lifecycle_garbage WHERE storage_path>? ORDER BY storage_path LIMIT 1`, after).Scan(&p)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil
+			return firstErr
 		}
 		if err != nil {
 			return err
@@ -86,7 +96,10 @@ func (s *LifecycleRepository) Reclaim(ctx context.Context, remove func(context.C
 		}
 		if !live {
 			if err = remove(ctx, p); err != nil {
-				return err
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
 			}
 		}
 		if _, err = s.db.ExecContext(ctx, "DELETE FROM lifecycle_garbage WHERE storage_path=?", p); err != nil {

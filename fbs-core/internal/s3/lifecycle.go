@@ -8,6 +8,7 @@ import (
 	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/lifecycle"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
 
 func (h *ObjectHandlers) bucketLifecycle(w http.ResponseWriter, r *http.Request) {
@@ -20,7 +21,8 @@ func (h *ObjectHandlers) bucketLifecycle(w http.ResponseWriter, r *http.Request)
 	if r.Method == http.MethodGet {
 		action = iam.ActionGetLifecycleConfiguration
 	}
-	if !h.ensureBucketAction(w, r, bucket, action, "", "") {
+	authorized, ok := h.loadBucketForAction(w, r, bucket, action, "", "")
+	if !ok {
 		return
 	}
 	var err error
@@ -62,10 +64,10 @@ func (h *ObjectHandlers) bucketLifecycle(w http.ResponseWriter, r *http.Request)
 			}
 			return
 		}
-		err = h.Lifecycle.Put(r.Context(), bucket, raw)
+		err = h.Lifecycle.Put(r.Context(), authorized, raw)
 	case http.MethodGet:
 		var raw []byte
-		raw, err = h.Lifecycle.Get(r.Context(), bucket)
+		raw, err = h.Lifecycle.Get(r.Context(), authorized)
 		if errors.Is(err, sql.ErrNoRows) {
 			WriteS3Error(w, r, 404, "NoSuchLifecycleConfiguration", "No lifecycle configuration exists for this bucket.")
 			return
@@ -77,7 +79,11 @@ func (h *ObjectHandlers) bucketLifecycle(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	case http.MethodDelete:
-		err = h.Lifecycle.Delete(r.Context(), bucket)
+		err = h.Lifecycle.Delete(r.Context(), authorized)
+	}
+	if errors.Is(err, metadata.ErrBucketNotFound) {
+		WriteS3Error(w, r, 404, codeNoSuchBucket, messageNoSuchBucket)
+		return
 	}
 	if err != nil {
 		h.logError("bucket lifecycle configuration", err, bucket, "", "")

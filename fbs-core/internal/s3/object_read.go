@@ -33,7 +33,16 @@ func (h *ObjectHandlers) openStoredObject(ctx context.Context, obj *metadata.Obj
 		}
 		return file, err
 	}
-	return h.Storage.Open(ctx, obj.StoragePath)
+	file, err := h.Storage.Open(ctx, obj.StoragePath)
+	if !errors.Is(err, storage.ErrNotFound) || h.Lifecycle == nil {
+		return file, err
+	}
+	// A transition changes backing paths without changing the generation.
+	current, lookupErr := h.Objects.GetByKey(ctx, obj.BucketName, obj.Key)
+	if lookupErr != nil || current.ID != obj.ID || current.StoragePath == obj.StoragePath {
+		return nil, err
+	}
+	return h.Storage.Open(ctx, current.StoragePath)
 }
 
 func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Request, bucketName, key string) (*metadata.Object, bool) {
