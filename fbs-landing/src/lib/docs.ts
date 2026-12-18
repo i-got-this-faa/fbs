@@ -40,10 +40,10 @@ const docMeta: Record<string, Omit<DocNavItem, 'slug'>> = {
     description: 'Runtime components, request routing, persistence, and consistency boundaries.'
   },
   'minio-alternatives': {
-    title: 'Leaving MinIO For One Server: Fast Blob Storage vs Garage, SeaweedFS And RustFS',
+    title: 'MinIO Alternatives for a Single Server: FBS vs. Garage, SeaweedFS, and RustFS',
     navLabel: 'MinIO Alternatives',
     description:
-      'Fast Blob Storage compared with Garage, SeaweedFS, and RustFS on one VPS or homelab machine: S3 SDK code, egress, idle footprint, interrupted uploads, and where each fits better.'
+      'Side-by-side comparison of Fast Blob Storage, Garage, SeaweedFS, and RustFS for replacing archived MinIO on a single server: licensing, footprint, S3 compatibility, replication, and web UIs.'
   },
   quickstart: {
     title: 'Quickstart',

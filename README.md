@@ -32,7 +32,7 @@ The core server (`fbs-core`) is written in Go using `chi` and `modernc.org/sqlit
 
 This repository is the consolidated FBS monorepo (formerly `i-got-this-faa/fbs-core`) and includes the storage server, web management dashboard, Rust CLI, documentation, and landing site. For internals, see the [Architecture](https://fbs.faaa.me/docs/architecture/) and [Storage and Metadata](https://fbs.faaa.me/docs/storage-and-metadata/) docs.
 
-Coming from MinIO? [Leaving MinIO for one server](https://fbs.faaa.me/docs/minio-alternatives/) compares FBS with Garage, SeaweedFS, and RustFS on a single VPS or homelab machine, including where each alternative fits better.
+Coming from MinIO? [MinIO alternatives for a single server](https://fbs.faaa.me/docs/minio-alternatives/) compares FBS side by side with Garage, SeaweedFS, and RustFS on a single VPS or homelab machine.
 
 ## Features
 

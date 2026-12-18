@@ -6,7 +6,7 @@ This documentation describes the completed backend as implemented in this reposi
 
 ## Documents
 
-- [Leaving MinIO For One Server](./minio-alternatives.md): FBS compared with Garage, SeaweedFS, and RustFS on one VPS or homelab machine, including where each alternative fits better.
+- [MinIO Alternatives for a Single Server](./minio-alternatives.md): FBS compared side by side with Garage, SeaweedFS, and RustFS on a single VPS or homelab machine.
 - [Architecture](./architecture.md): runtime components, request routing, and data consistency model.
 - [Quickstart](./quickstart.md): Docker image setup, first admin bootstrap, and first S3 operations.
 - [Configuration](./configuration.md): command-line flags, environment variables, defaults, and validation.

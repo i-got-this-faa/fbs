@@ -7,7 +7,7 @@ test('the MinIO alternatives page is listed in the docs navigation with a short 
 
   assert.ok(item);
   assert.equal(navLabelForDoc(item), 'MinIO Alternatives');
-  assert.ok(item.title.includes('Garage, SeaweedFS And RustFS'));
+  assert.ok(item.title.includes('Garage, SeaweedFS, and RustFS'));
 });
 
 test('docs without a nav label fall back to their title', () => {
@@ -28,5 +28,5 @@ test('the MinIO alternatives page links to other docs with site URLs', async () 
   const page = await getDocPage('minio-alternatives');
 
   assert.ok(page.html.includes('href="/docs/quickstart/"'));
-  assert.ok(page.html.includes('href="/docs/storage-and-metadata/#object-writes"'));
+  assert.ok(page.html.includes('href="/docs/operations/#backup"'));
 });
