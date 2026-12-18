@@ -21,7 +21,7 @@
         fbs-core = pkgs.buildGoModule {
           inherit go;
           pname = "fbs-core";
-          version = "0.3.2";
+          version = "0.4.0";
           src = ./fbs-core;
           vendorHash = "sha256-q+kY9ucH5LqTCp2ft33kh9NAhpcr+UTRiLC5q9oAh8w=";
           subPackages = [ "./cmd/server" ];
