@@ -26,6 +26,11 @@ After authentication, each data-plane operation is authorized through a fixed ac
 | Get bucket location | `GET /{bucket}?location` | Requires `s3:ListBucket` (or owner/admin). |
 | List objects v1 | `GET /{bucket}` or `GET /{bucket}?list-type=1` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `marker`, `max-keys`, `encoding-type=url`. |
 | List objects v2 | `GET /{bucket}?list-type=2` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `start-after`, `continuation-token`, `max-keys`, `encoding-type=url`. |
+| List object versions | `GET /{bucket}?versions` | Compatibility stub. Returns current objects with `VersionId: "null"` and `IsLatest: true` (versioning is not supported; `delimiter` returns `501`). |
+| List multipart uploads | `GET /{bucket}?uploads` | Requires `s3:ListBucket`; lists active multipart uploads (`prefix`, `key-marker`, `upload-id-marker`, `max-uploads`). |
+| Get bucket lifecycle | `GET /{bucket}?lifecycle` | Owner or admin only. Returns the bucket lifecycle rule. |
+| Put bucket lifecycle | `PUT /{bucket}?lifecycle` | Owner or admin only. Sets one `STANDARD_IA` or `GLACIER` transition rule. See [Lifecycle Transitions](./lifecycle-transitions.md) and [Archive Restores](./archive-restores.md). |
+| Delete bucket lifecycle | `DELETE /{bucket}?lifecycle` | Owner or admin only. Removes the bucket lifecycle rule. |
 | Delete bucket | `DELETE /{bucket}` | Admin or owner only; not grantable. Requires bucket to be empty. |
 | Delete objects | `POST /{bucket}?delete` (also `DELETE /{bucket}?delete`) | Each key authorized for `s3:DeleteObject`; denied keys are always returned as per-key errors. Quiet mode suppresses only successful `<Deleted>` entries. AWS clients use POST. |
 
@@ -36,6 +41,8 @@ After authentication, each data-plane operation is authorized through a fixed ac
 | Put object | `PUT /{bucket}/{key}` | Stores object, computes MD5 ETag, validates checksums when present. |
 | Get object | `GET /{bucket}/{key}` | Uses `http.ServeContent`; supports range and conditional behavior. `response-content-disposition` sets the `Content-Disposition` response header. |
 | Head object | `HEAD /{bucket}/{key}` | Same metadata headers as GET without body, including response overrides. |
+| Get object attributes | `GET /{bucket}/{key}?attributes` | Returns requested object attributes as XML. |
+| Restore object | `POST /{bucket}/{key}?restore` | Requires `s3:RestoreObject` (or owner/admin). Restores a `GLACIER` archived object. See [Archive Restores](./archive-restores.md). |
 | Delete object | `DELETE /{bucket}/{key}` | Idempotent success for missing objects. |
 | Copy object | `PUT /{bucket}/{key}` with `x-amz-copy-source` | Supports copy and content-type replacement via `x-amz-metadata-directive`. |
 
@@ -76,6 +83,8 @@ Browser scripts from configured CORS origins can read `Content-Disposition`. See
 | --- | --- | --- |
 | Create multipart upload | `POST /{bucket}/{key}?uploads` | Returns upload ID. |
 | Upload part | `PUT /{bucket}/{key}?partNumber={n}&uploadId={id}` | Part number must be 1 through 10000. |
+| Upload part copy | `PUT /{bucket}/{key}?partNumber={n}&uploadId={id}` with `x-amz-copy-source` | Copies bytes from an existing object into a multipart part. |
+| List parts | `GET /{bucket}/{key}?uploadId={id}` | Requires `s3:ListMultipartUploadParts` (or owner/admin). Lists uploaded parts for an active upload. |
 | Complete multipart upload | `POST /{bucket}/{key}?uploadId={id}` | Requires XML part list in ascending order. |
 | Abort multipart upload | `DELETE /{bucket}/{key}?uploadId={id}` | Deletes metadata and uploaded part files. |
 
@@ -164,12 +173,12 @@ When `delimiter` is present, keys are grouped into common prefixes at the first 
 
 ## Unsupported S3 Features
 
-Requests for these features currently return S3-style not-implemented behavior:
+The following features are not supported. Explicitly guarded subresources (`?acl`, `?cors`, and `?policy` on bucket GET/PUT/POST, `?cors`/`?policy` on bucket DELETE, and `?acl` on object GET/PUT) return `501 NotImplemented`. Other unguarded subresources (such as `?tagging` on objects, or `?acl` on object/bucket `DELETE`) can fall through to standard bucket or object handlers—do not probe unsupported operations against live data.
 
 - ACL operations.
 - Bucket CORS and policy operations through S3 routes.
-- Bucket versioning.
+- Bucket versioning (only the `ListObjectVersions` compatibility stub is provided).
 - Object version IDs in copy source.
-- Listing active multipart uploads through bucket-level `?uploads`.
+- Object Lock and object tagging.
 - Operations not listed above.
 

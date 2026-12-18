@@ -11,4 +11,4 @@ At startup and hourly, the worker checks current STANDARD objects of at least 12
 
 Copies are staged at unique paths and read back to verify size and SHA-256. Only an unchanged object generation can switch metadata. A committed switch queues old-file cleanup in the same database transaction. Startup reconciliation removes abandoned stages; failed old-file removals are retried. Failed or interrupted reads/copies leave the original row and bytes intact. Direct Google Drive objects are not selected.
 
-No noncurrent version actions, expirations, multipart abort, tags, AND filters, absolute dates, multiple rules/transitions, or archive restore are supported by this online rule. Unsupported XML is rejected as a whole, not partially applied.
+No noncurrent version actions, expirations, multipart abort, tags, AND filters, absolute dates, or multiple rules/transitions are supported by this online rule. Unsupported XML is rejected as a whole, not partially applied. For archival transitions to AWS S3 Glacier Flexible Retrieval (`GLACIER`) and `RestoreObject`, see [Archive Restores](./archive-restores.md).

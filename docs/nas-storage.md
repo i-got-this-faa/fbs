@@ -15,5 +15,6 @@ local storage. Reads and deletes use the saved target, even if the mapping
 changes. Keep old target IDs registered while they own objects. FBS checks the
 actual opened mount and fails closed if it disappears or is replaced. After
 an intentional remount verify the source and restart FBS. Configuration is
-optional; local deployments do not need a mount. Multipart placement is
-tracked separately in #78.
+optional; local deployments do not need a mount. Multipart uploads and copies
+pin the storage class and target selected at initiation until completion or
+abort; see [S3 API](./s3-api.md).

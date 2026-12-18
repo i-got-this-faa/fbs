@@ -69,6 +69,18 @@ const docMeta: Record<string, Omit<DocNavItem, 'slug'>> = {
     title: 'Storage And Metadata',
     description: 'SQLite metadata, disk layout, reconciliation, cache behavior, and multipart internals.'
   },
+  'nas-storage': {
+    title: 'NAS Storage',
+    description: 'Routing S3 storage classes such as STANDARD_IA to verified Linux NAS mounts.'
+  },
+  'lifecycle-transitions': {
+    title: 'Lifecycle Transitions',
+    description: 'Online bucket lifecycle rules for transitioning objects to STANDARD_IA.'
+  },
+  'archive-restores': {
+    title: 'Archive Restores',
+    description: 'AWS S3 Glacier Flexible Retrieval lifecycle transitions and RestoreObject staging.'
+  },
   operations: {
     title: 'Operations',
     description: 'Startup, backup, cleanup, CORS, public reads, deployment, and troubleshooting.'
@@ -90,7 +102,15 @@ const navSections: { title: string; slugs: string[] }[] = [
   },
   {
     title: 'Internals & Operations',
-    slugs: ['architecture', 'storage-and-metadata', 'operations', 'development']
+    slugs: [
+      'architecture',
+      'storage-and-metadata',
+      'nas-storage',
+      'lifecycle-transitions',
+      'archive-restores',
+      'operations',
+      'development'
+    ]
   }
 ];
 

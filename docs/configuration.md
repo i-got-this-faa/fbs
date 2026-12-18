@@ -58,6 +58,15 @@ The server refuses to start when:
 - Multipart cleanup interval is below `1m`.
 - Dev mode is enabled while binding to anything other than `127.0.0.1`, `localhost`, or `::1`.
 
+## Storage Tiers And Archive
+
+These settings are environment-only and optional:
+
+| Environment variable | Purpose |
+| --- | --- |
+| `FBS_NAS_CONFIG` | Path to a JSON file mapping verified Linux NAS mounts to storage classes (for example `STANDARD_IA`). See [NAS Storage](./nas-storage.md). |
+| `FBS_ARCHIVE_S3_BUCKET` | Dedicated AWS S3 bucket used for `GLACIER` lifecycle transitions and restores. Uses `AWS_REGION` and the standard AWS SDK credential chain. See [Archive Restores](./archive-restores.md). |
+
 ## Private Google Drive transfers
 
 Create an FBS bucket and a dedicated private Google Drive folder. Enable the
