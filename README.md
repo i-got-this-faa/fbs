@@ -1,11 +1,5 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" width="120" height="120" alt="FBS logo">
-</p>
-
-<h1 align="center">Fast Blob Storage (FBS)</h1>
-
-<p align="center">
-  Self-hosted, single-node, S3-compatible object storage for homelabs and small deployments.
+  <img src="docs/assets/banner.png" alt="FBS — Self-hosted S3 storage and CDN origin on one node." width="100%">
 </p>
 
 <p align="center">
@@ -24,17 +18,37 @@
   <a href="https://fbs.faaa.me/docs/">Docs</a>
 </p>
 
-FBS stores object bytes on the local filesystem and metadata in SQLite. It is built for single-server setups like homelabs and small VPS deployments without a cluster to run.
+FBS stores object bytes on the local filesystem and metadata in SQLite. Built for single-server homelabs and small VPS deployments without a cluster to run. Coming from MinIO? Read [MinIO alternatives for a single server](https://fbs.faaa.me/docs/minio-alternatives/).
 
-Coming from MinIO? Read [MinIO alternatives for a single server](https://fbs.faaa.me/docs/minio-alternatives/).
+<p align="center">
+  <img src="docs/assets/showcase.png" alt="FBS web dashboard on desktop and phone" width="100%">
+</p>
+
+## Benchmarks & footprint
+
+Built for one machine with zero external services — a **15.3 MB** stripped Go binary (**38.1 MB** Alpine image) with embedded pure-Go SQLite and Linux `sendfile()` zero-copy reads.
+
+<p align="center">
+  <img src="docs/assets/benchmarks.png" alt="FBS single-node footprint and download throughput benchmarks vs MinIO and Garage" width="100%">
+</p>
+
+| Metric | **FBS** | MinIO | Garage v2.3.0 |
+| --- | --- | --- | --- |
+| **Idle RAM (RSS)** | **14.4 MB** *(19.9 MB loaded)* | 285.5 MiB | 40.8 MiB |
+| **Idle threads** | **8** | 19 | 39 |
+| **100 MB download** | **1,613 MB/s** (`62 ms`) | 928 MB/s (`108 ms`) | 405 MB/s (`247 ms`) |
+| **10× concurrent 10 MB download** | **3,785 MB/s** (`26 ms`) | 2,100 MB/s (`48 ms`) | 1,208 MB/s (`83 ms`) |
+| **100 MB upload** | 274 MB/s (`365 ms`) | **599 MB/s** (`167 ms`) | 546 MB/s (`183 ms`) |
+
+<sub>Measured on a single-node Ryzen 5600H + NVMe over localhost with AWS SigV4 (median of 5 runs). Even on a 14-year-old Intel i3-2310M home server in Docker, FBS idles at **13.1 MB RSS** (15.5 MB under load) vs 283.3 MiB for MinIO. MinIO and Garage lead on raw uploads; FBS prioritizes tiny single-node footprint and fast zero-copy reads/CDN egress.</sub>
 
 ## What's included
 
-- **S3-compatible API.** Path-style bucket, object, and multipart operations authenticated with AWS SigV4 or Bearer tokens ([API reference](https://fbs.faaa.me/docs/s3-api/)).
-- **Storage tiers and lifecycle.** Route `STANDARD_IA` objects to verified NAS mounts, transition buckets to `STANDARD_IA` or AWS S3 Glacier Flexible Retrieval, and stage restores with `RestoreObject` ([NAS storage](https://fbs.faaa.me/docs/nas-storage/), [lifecycle transitions](https://fbs.faaa.me/docs/lifecycle-transitions/), [archive restores](https://fbs.faaa.me/docs/archive-restores/)).
-- **Access control and sharing.** Per-bucket and prefix grants via the admin [Management API](https://fbs.faaa.me/docs/management-api/), revocable `/s/{code}` share links, and optional signed public URLs.
-- **Web dashboard.** Browser UI for buckets, objects, keys, grants, share links, and opt-in direct Google Drive transfers.
-- **CLI.** Standalone `fbs` binary for uploading files and printing share URLs from scripts ([CLI docs](fbs-cli/README.md)).
+- **S3-compatible API:** Path-style bucket, object, and multipart operations with AWS SigV4 or Bearer auth ([API reference](https://fbs.faaa.me/docs/s3-api/)).
+- **Storage tiers and lifecycle:** Route `STANDARD_IA` objects to verified NAS mounts, transition buckets to `STANDARD_IA` or AWS S3 Glacier Flexible Retrieval, and stage restores with `RestoreObject` ([NAS storage](https://fbs.faaa.me/docs/nas-storage/), [lifecycle](https://fbs.faaa.me/docs/lifecycle-transitions/), [restores](https://fbs.faaa.me/docs/archive-restores/)).
+- **Access control and sharing:** Per-bucket and prefix grants via the [Management API](https://fbs.faaa.me/docs/management-api/), revocable `/s/{code}` share links, and signed public URLs.
+- **Web dashboard:** Browser UI for buckets, objects, keys, grants, share links, and opt-in direct Google Drive transfers.
+- **CLI:** Standalone Rust `fbs` binary for uploading files and printing share URLs from scripts ([CLI docs](fbs-cli/README.md)).
 
 ## Quick start
 
@@ -59,9 +73,7 @@ docker exec fbs wget -qO- \
   http://127.0.0.1:9000/api/setup/bootstrap
 ```
 
-Save the returned `bearer_token` and SigV4 keys, then open `http://127.0.0.1:9001` and sign in with `bearer_token`.
-
-For the backend-only image (`ghcr.io/i-got-this-faa/fbs-core:latest`), Docker Compose, Nix, running from source, and environment variables, see the [Quickstart](https://fbs.faaa.me/docs/quickstart/) and [Configuration](https://fbs.faaa.me/docs/configuration/) docs.
+Save the returned `bearer_token` and SigV4 keys, then open `http://127.0.0.1:9001` and sign in with `bearer_token`. For the backend-only image (`ghcr.io/i-got-this-faa/fbs-core:latest`), Docker Compose, Nix, running from source, and environment variables, see [Quickstart](https://fbs.faaa.me/docs/quickstart/) and [Configuration](https://fbs.faaa.me/docs/configuration/).
 
 ## CLI
 
@@ -74,17 +86,9 @@ fbs upload ./report.pdf
 
 See [fbs-cli/README.md](fbs-cli/README.md) for commands and flags.
 
-## Repository layout
+## Development
 
-- [`fbs-core/`](fbs-core/): Go storage server and Management API.
-- [`fbs-web/`](fbs-web/): SvelteKit management dashboard.
-- [`fbs-cli/`](fbs-cli/): Rust CLI.
-- [`fbs-landing/`](fbs-landing/): Website and docs site.
-- [`docs/`](docs/): Documentation source.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Development guide](https://fbs.faaa.me/docs/development/) for local setup and checks. Report security issues privately using [SECURITY.md](SECURITY.md).
+`fbs-core/` is the Go storage server and Management API, `fbs-web/` is the SvelteKit dashboard, `fbs-cli/` is the Rust CLI, `fbs-landing/` is the website, and `docs/` holds the docs source. See [CONTRIBUTING.md](CONTRIBUTING.md), the [Development guide](https://fbs.faaa.me/docs/development/), and [SECURITY.md](SECURITY.md).
 
 ## License
 
