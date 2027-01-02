@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Debug, Parser)]
@@ -10,6 +10,68 @@ use std::path::PathBuf;
 struct Cli {
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Debug, Args)]
+struct UploadCliArgs {
+    /// File to upload.
+    file: PathBuf,
+
+    /// Destination bucket. Created automatically when missing.
+    #[arg(long, default_value = "uploads")]
+    bucket: String,
+
+    /// Object key. Defaults to the file name.
+    #[arg(long)]
+    key: Option<String>,
+
+    /// Share link lifetime in seconds.
+    #[arg(long, default_value_t = 3600)]
+    expires: u64,
+
+    /// Create a share link that never expires.
+    #[arg(long, conflicts_with = "expires")]
+    permanent: bool,
+
+    /// Optional custom alias for the share link (/s/<alias>).
+    #[arg(long)]
+    alias: Option<String>,
+
+    /// Override the detected content type.
+    #[arg(long)]
+    content_type: Option<String>,
+
+    /// Set the object Cache-Control header.
+    #[arg(long)]
+    cache_control: Option<String>,
+
+    /// Set the object Content-Encoding header.
+    #[arg(long)]
+    content_encoding: Option<String>,
+
+    /// Set the object Content-Disposition header.
+    #[arg(long)]
+    content_disposition: Option<String>,
+
+    /// Set the object Content-Language header.
+    #[arg(long)]
+    content_language: Option<String>,
+
+    /// Set custom object metadata as KEY=VALUE (repeatable).
+    #[arg(long = "meta", value_name = "KEY=VALUE")]
+    meta: Vec<String>,
+
+    /// Set S3 object tags as KEY=VALUE (repeatable, up to 10 tags).
+    #[arg(long = "tag", value_name = "KEY=VALUE")]
+    tag: Vec<String>,
+
+    /// Server-side encryption algorithm (AES256).
+    #[arg(long = "sse", value_name = "ALGORITHM")]
+    sse: Option<String>,
+
+    /// Emit structured JSON instead of only the URL.
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -26,66 +88,7 @@ enum Command {
     },
 
     /// Upload a file and print its share link.
-    Upload {
-        /// File to upload.
-        file: PathBuf,
-
-        /// Destination bucket. Created automatically when missing.
-        #[arg(long, default_value = "uploads")]
-        bucket: String,
-
-        /// Object key. Defaults to the file name.
-        #[arg(long)]
-        key: Option<String>,
-
-        /// Share link lifetime in seconds.
-        #[arg(long, default_value_t = 3600)]
-        expires: u64,
-
-        /// Create a share link that never expires.
-        #[arg(long, conflicts_with = "expires")]
-        permanent: bool,
-
-        /// Optional custom alias for the share link (/s/<alias>).
-        #[arg(long)]
-        alias: Option<String>,
-
-        /// Override the detected content type.
-        #[arg(long)]
-        content_type: Option<String>,
-
-        /// Set the object Cache-Control header.
-        #[arg(long)]
-        cache_control: Option<String>,
-
-        /// Set the object Content-Encoding header.
-        #[arg(long)]
-        content_encoding: Option<String>,
-
-        /// Set the object Content-Disposition header.
-        #[arg(long)]
-        content_disposition: Option<String>,
-
-        /// Set the object Content-Language header.
-        #[arg(long)]
-        content_language: Option<String>,
-
-        /// Set custom object metadata as KEY=VALUE (repeatable).
-        #[arg(long = "meta", value_name = "KEY=VALUE")]
-        meta: Vec<String>,
-
-        /// Set S3 object tags as KEY=VALUE (repeatable, up to 10 tags).
-        #[arg(long = "tag", value_name = "KEY=VALUE")]
-        tag: Vec<String>,
-
-        /// Server-side encryption algorithm (AES256).
-        #[arg(long = "sse", value_name = "ALGORITHM")]
-        sse: Option<String>,
-
-        /// Emit structured JSON instead of only the URL.
-        #[arg(long)]
-        json: bool,
-    },
+    Upload(Box<UploadCliArgs>),
 
     /// List objects with upload time, size, and content type.
     List {
@@ -138,38 +141,22 @@ enum Command {
 fn main() {
     let result = match Cli::parse().command {
         Command::Login { server, token } => fbs_cli::commands::login(server, token),
-        Command::Upload {
-            file,
-            bucket,
-            key,
-            expires,
-            permanent,
-            alias,
-            content_type,
-            cache_control,
-            content_encoding,
-            content_disposition,
-            content_language,
-            meta,
-            tag,
-            sse,
-            json,
-        } => fbs_cli::commands::upload(fbs_cli::commands::UploadArgs {
-            file,
-            bucket,
-            key,
-            expires,
-            permanent,
-            alias,
-            content_type,
-            cache_control,
-            content_encoding,
-            content_disposition,
-            content_language,
-            meta,
-            tag,
-            sse,
-            json,
+        Command::Upload(args) => fbs_cli::commands::upload(fbs_cli::commands::UploadArgs {
+            file: args.file,
+            bucket: args.bucket,
+            key: args.key,
+            expires: args.expires,
+            permanent: args.permanent,
+            alias: args.alias,
+            content_type: args.content_type,
+            cache_control: args.cache_control,
+            content_encoding: args.content_encoding,
+            content_disposition: args.content_disposition,
+            content_language: args.content_language,
+            meta: args.meta,
+            tag: args.tag,
+            sse: args.sse,
+            json: args.json,
         }),
         Command::List {
             bucket,
