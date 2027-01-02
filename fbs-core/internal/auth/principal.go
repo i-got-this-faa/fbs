@@ -21,6 +21,9 @@ type Principal struct {
 	AccessKeyID string
 	Role        iam.Role
 	DevMode     bool
+	// Anonymous is true for unauthenticated S3 requests that are evaluated
+	// against bucket policies and ACLs instead of user grants.
+	Anonymous bool
 	// SignedHeaders is populated for SigV4-authenticated requests.
 	SignedHeaders string
 	// SignedPayloadHash is the payload hash authenticated by SigV4, from the

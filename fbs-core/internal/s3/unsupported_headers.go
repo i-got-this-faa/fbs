@@ -24,14 +24,6 @@ var unsupportedSSECHeaders = []string{
 	"x-amz-server-side-encryption-customer-key-md5",
 }
 
-var unsupportedACLGrantHeaders = []string{
-	"x-amz-grant-read",
-	"x-amz-grant-write",
-	"x-amz-grant-read-acp",
-	"x-amz-grant-write-acp",
-	"x-amz-grant-full-control",
-}
-
 func hasAnyHeader(r *http.Request, names []string) bool {
 	for _, name := range names {
 		if strings.TrimSpace(r.Header.Get(name)) != "" {
@@ -41,18 +33,10 @@ func hasAnyHeader(r *http.Request, names []string) bool {
 	return false
 }
 
-func hasUnsupportedACLHeader(r *http.Request) bool {
-	if acl := strings.TrimSpace(r.Header.Get("x-amz-acl")); acl != "" && !strings.EqualFold(acl, "private") {
-		return true
-	}
-	return hasAnyHeader(r, unsupportedACLGrantHeaders)
-}
-
 // rejectUnsupportedWriteHeaders returns true and writes 501 NotImplemented when
-// a write request asks for SSE or non-private ACLs before those features exist.
+// a write request asks for SSE before encryption is implemented.
 func (h *ObjectHandlers) rejectUnsupportedWriteHeaders(w http.ResponseWriter, r *http.Request) bool {
-	if hasAnyHeader(r, unsupportedEncryptionHeaders) ||
-		hasUnsupportedACLHeader(r) {
+	if hasAnyHeader(r, unsupportedEncryptionHeaders) {
 		h.NotImplemented(w, r)
 		return true
 	}

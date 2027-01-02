@@ -180,6 +180,10 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	aclJSON, ok := h.parseWriteObjectACL(w, synthReq, bucket)
+	if !ok {
+		return
+	}
 	pipeline, err := newChecksumPipeline(synthReq)
 	if err != nil {
 		if errors.Is(err, errInvalidDigest) {
@@ -228,6 +232,7 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 		RetentionMode:      lockHeaders.retentionMode,
 		RetainUntilDate:    lockHeaders.retainUntilDate,
 		LegalHoldStatus:    lockHeaders.legalHoldStatus,
+		ACLJSON:            aclJSON,
 		ChecksumCRC32:      cs["x-amz-checksum-crc32"],
 		ChecksumCRC32C:     cs["x-amz-checksum-crc32c"],
 		ChecksumCRC64NVME:  cs["x-amz-checksum-crc64nvme"],
@@ -299,6 +304,9 @@ func (h *ObjectHandlers) authenticatePostPolicy(w http.ResponseWriter, r *http.R
 
 	policyB64 := formFieldCI(fields, "policy")
 	if policyB64 == "" {
+		if formFieldCI(fields, "x-amz-signature") == "" && formFieldCI(fields, "signature") == "" {
+			return auth.Principal{Anonymous: true}, true
+		}
 		WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, "Bucket POST must contain a policy field.")
 		return auth.Principal{}, false
 	}

@@ -104,6 +104,10 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	aclJSON, ok := h.parseWriteObjectACL(w, r, bucket)
+	if !ok {
+		return
+	}
 
 	if source.bucketName == destinationBucket && source.key == destinationKey && source.versionID == "" &&
 		(directive == "" || directive == "COPY") && (taggingDirective == "" || taggingDirective == "COPY") &&
@@ -185,6 +189,7 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		RetentionMode:      lockHeaders.retentionMode,
 		RetainUntilDate:    lockHeaders.retainUntilDate,
 		LegalHoldStatus:    lockHeaders.legalHoldStatus,
+		ACLJSON:            aclJSON,
 	}
 	var replacedPath string
 	if h.Versions != nil && bucket.VersioningStatus != "" {

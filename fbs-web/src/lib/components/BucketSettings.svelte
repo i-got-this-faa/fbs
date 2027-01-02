@@ -2,7 +2,12 @@
 	import { untrack } from 'svelte';
 	import LoadingSpinner from '$lib/components/LoadingSpinner.svelte';
 	import { getConnectionContext } from '$lib/stores/connection.svelte';
-	import type { BucketObjectLockConfig, BucketVersioningStatus, S3Tag } from '$lib/types/api';
+	import type {
+		BucketObjectLockConfig,
+		BucketVersioningStatus,
+		PublicAccessBlockConfig,
+		S3Tag
+	} from '$lib/types/api';
 
 	const { bucketName }: { bucketName: string } = $props();
 	const connection = getConnectionContext();
@@ -29,6 +34,27 @@
 	let hasLifecycle = $state(false);
 	let savingLifecycle = $state(false);
 
+	let pab = $state<PublicAccessBlockConfig>({
+		blockPublicAcls: false,
+		ignorePublicAcls: false,
+		blockPublicPolicy: false,
+		restrictPublicBuckets: false
+	});
+	let savingPab = $state(false);
+
+	let ownership = $state<'BucketOwnerEnforced' | 'BucketOwnerPreferred' | 'ObjectWriter'>(
+		'BucketOwnerEnforced'
+	);
+	let savingOwnership = $state(false);
+
+	let policyJson = $state('');
+	let hasPolicy = $state(false);
+	let savingPolicy = $state(false);
+
+	let corsXml = $state('');
+	let hasCors = $state(false);
+	let savingCors = $state(false);
+
 	$effect(() => {
 		const bucket = bucketName;
 		untrack(() => {
@@ -45,12 +71,17 @@
 		error = null;
 		notice = null;
 		try {
-			const [ver, lock, bucketTags, lc] = await Promise.all([
-				client.getBucketVersioning(bucket),
-				client.getBucketObjectLock(bucket),
-				client.getBucketTagging(bucket),
-				client.getBucketLifecycleXml(bucket)
-			]);
+			const [ver, lock, bucketTags, lc, loadedPab, loadedOwn, loadedPolicy, loadedCors] =
+				await Promise.all([
+					client.getBucketVersioning(bucket),
+					client.getBucketObjectLock(bucket),
+					client.getBucketTagging(bucket),
+					client.getBucketLifecycleXml(bucket),
+					client.getPublicAccessBlock(bucket),
+					client.getBucketOwnershipControls(bucket),
+					client.getBucketPolicy(bucket),
+					client.getBucketCorsXml(bucket)
+				]);
 			versioning = ver;
 			objectLock = lock;
 			lockDefaultMode = lock.defaultMode ?? '';
@@ -67,6 +98,12 @@
 			tags = bucketTags;
 			hasLifecycle = lc !== null;
 			lifecycleXml = lc ?? '';
+			pab = loadedPab;
+			ownership = loadedOwn || 'BucketOwnerEnforced';
+			hasPolicy = loadedPolicy !== null;
+			policyJson = loadedPolicy ?? '';
+			hasCors = loadedCors !== null;
+			corsXml = loadedCors ?? '';
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to load bucket settings';
 		} finally {
@@ -198,6 +235,126 @@
 			error = err instanceof Error ? err.message : 'Failed to remove lifecycle configuration';
 		} finally {
 			savingLifecycle = false;
+		}
+	}
+
+	async function savePublicAccessBlock(event: Event) {
+		event.preventDefault();
+		const client = connection.client;
+		if (!client || savingPab) return;
+		savingPab = true;
+		error = null;
+		notice = null;
+		try {
+			await client.putPublicAccessBlock(bucketName, pab);
+			notice = 'Public access block saved.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to save public access block';
+		} finally {
+			savingPab = false;
+		}
+	}
+
+	async function saveOwnership(event: Event) {
+		event.preventDefault();
+		const client = connection.client;
+		if (!client || savingOwnership) return;
+		savingOwnership = true;
+		error = null;
+		notice = null;
+		try {
+			await client.putBucketOwnershipControls(bucketName, ownership);
+			notice = 'Object ownership saved.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to save object ownership';
+		} finally {
+			savingOwnership = false;
+		}
+	}
+
+	async function savePolicy(event: Event) {
+		event.preventDefault();
+		const client = connection.client;
+		if (!client || savingPolicy) return;
+		savingPolicy = true;
+		error = null;
+		notice = null;
+		try {
+			const trimmed = policyJson.trim();
+			if (!trimmed) {
+				await client.deleteBucketPolicy(bucketName);
+				hasPolicy = false;
+				notice = 'Bucket policy removed.';
+			} else {
+				await client.putBucketPolicy(bucketName, trimmed);
+				hasPolicy = true;
+				notice = 'Bucket policy saved.';
+			}
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to save bucket policy';
+		} finally {
+			savingPolicy = false;
+		}
+	}
+
+	async function clearPolicy() {
+		const client = connection.client;
+		if (!client || savingPolicy) return;
+		savingPolicy = true;
+		error = null;
+		notice = null;
+		try {
+			await client.deleteBucketPolicy(bucketName);
+			policyJson = '';
+			hasPolicy = false;
+			notice = 'Bucket policy removed.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to remove bucket policy';
+		} finally {
+			savingPolicy = false;
+		}
+	}
+
+	async function saveCors(event: Event) {
+		event.preventDefault();
+		const client = connection.client;
+		if (!client || savingCors) return;
+		savingCors = true;
+		error = null;
+		notice = null;
+		try {
+			const trimmed = corsXml.trim();
+			if (!trimmed) {
+				await client.deleteBucketCors(bucketName);
+				hasCors = false;
+				notice = 'CORS configuration removed.';
+			} else {
+				await client.putBucketCorsXml(bucketName, trimmed);
+				hasCors = true;
+				notice = 'CORS configuration saved.';
+			}
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to save CORS configuration';
+		} finally {
+			savingCors = false;
+		}
+	}
+
+	async function clearCors() {
+		const client = connection.client;
+		if (!client || savingCors) return;
+		savingCors = true;
+		error = null;
+		notice = null;
+		try {
+			await client.deleteBucketCors(bucketName);
+			corsXml = '';
+			hasCors = false;
+			notice = 'CORS configuration removed.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to remove CORS configuration';
+		} finally {
+			savingCors = false;
 		}
 	}
 </script>
@@ -397,6 +554,130 @@
 					rows={8}
 					spellcheck={false}
 					placeholder="<LifecycleConfiguration>...</LifecycleConfiguration>"
+					class="w-full rounded-lg border border-surface-700 bg-surface-950 p-3 font-mono text-xs text-surface-200"
+				></textarea>
+			</form>
+		</section>
+
+		<section class="rounded-xl border border-surface-800 bg-surface-900/60 p-5">
+			<form onsubmit={savePublicAccessBlock} class="flex flex-col gap-3">
+				<div class="flex flex-wrap items-center justify-between gap-4">
+					<h2 class="text-sm font-semibold text-surface-100">Public Access Block</h2>
+					<button
+						type="submit"
+						disabled={savingPab}
+						class="rounded-lg bg-accent-500/15 px-3.5 py-1.5 text-sm font-medium text-accent-400 transition-colors hover:bg-accent-500/25 disabled:opacity-50"
+					>
+						Save
+					</button>
+				</div>
+				<div class="grid gap-2 text-sm text-surface-300 sm:grid-cols-2">
+					<label class="flex items-center gap-2">
+						<input type="checkbox" bind:checked={pab.blockPublicAcls} />
+						Block public ACLs
+					</label>
+					<label class="flex items-center gap-2">
+						<input type="checkbox" bind:checked={pab.ignorePublicAcls} />
+						Ignore public ACLs
+					</label>
+					<label class="flex items-center gap-2">
+						<input type="checkbox" bind:checked={pab.blockPublicPolicy} />
+						Block public policy
+					</label>
+					<label class="flex items-center gap-2">
+						<input type="checkbox" bind:checked={pab.restrictPublicBuckets} />
+						Restrict public buckets
+					</label>
+				</div>
+			</form>
+		</section>
+
+		<section class="rounded-xl border border-surface-800 bg-surface-900/60 p-5">
+			<form onsubmit={saveOwnership} class="flex flex-wrap items-center justify-between gap-4">
+				<h2 class="text-sm font-semibold text-surface-100">Object Ownership</h2>
+				<div class="flex flex-wrap items-center gap-2">
+					<select
+						bind:value={ownership}
+						class="rounded-lg border border-surface-700 bg-surface-950 px-3 py-1.5 text-sm text-surface-100"
+					>
+						<option value="BucketOwnerEnforced">BucketOwnerEnforced (ACLs disabled)</option>
+						<option value="BucketOwnerPreferred">BucketOwnerPreferred</option>
+						<option value="ObjectWriter">ObjectWriter</option>
+					</select>
+					<button
+						type="submit"
+						disabled={savingOwnership}
+						class="rounded-lg bg-accent-500/15 px-3.5 py-1.5 text-sm font-medium text-accent-400 transition-colors hover:bg-accent-500/25 disabled:opacity-50"
+					>
+						Save
+					</button>
+				</div>
+			</form>
+		</section>
+
+		<section class="rounded-xl border border-surface-800 bg-surface-900/60 p-5">
+			<form onsubmit={savePolicy} class="flex flex-col gap-3">
+				<div class="flex flex-wrap items-center justify-between gap-4">
+					<h2 class="text-sm font-semibold text-surface-100">Bucket Policy JSON</h2>
+					<div class="flex items-center gap-2">
+						{#if hasPolicy}
+							<button
+								type="button"
+								disabled={savingPolicy}
+								onclick={clearPolicy}
+								class="rounded-lg bg-danger-500/15 px-3.5 py-1.5 text-sm font-medium text-danger-400 transition-colors hover:bg-danger-500/25 disabled:opacity-50"
+							>
+								Delete
+							</button>
+						{/if}
+						<button
+							type="submit"
+							disabled={savingPolicy}
+							class="rounded-lg bg-accent-500/15 px-3.5 py-1.5 text-sm font-medium text-accent-400 transition-colors hover:bg-accent-500/25 disabled:opacity-50"
+						>
+							Save
+						</button>
+					</div>
+				</div>
+				<textarea
+					bind:value={policyJson}
+					rows={8}
+					spellcheck={false}
+					placeholder="&#123;&quot;Version&quot;:&quot;2012-10-17&quot;,&quot;Statement&quot;:[]&#125;"
+					class="w-full rounded-lg border border-surface-700 bg-surface-950 p-3 font-mono text-xs text-surface-200"
+				></textarea>
+			</form>
+		</section>
+
+		<section class="rounded-xl border border-surface-800 bg-surface-900/60 p-5">
+			<form onsubmit={saveCors} class="flex flex-col gap-3">
+				<div class="flex flex-wrap items-center justify-between gap-4">
+					<h2 class="text-sm font-semibold text-surface-100">CORS XML</h2>
+					<div class="flex items-center gap-2">
+						{#if hasCors}
+							<button
+								type="button"
+								disabled={savingCors}
+								onclick={clearCors}
+								class="rounded-lg bg-danger-500/15 px-3.5 py-1.5 text-sm font-medium text-danger-400 transition-colors hover:bg-danger-500/25 disabled:opacity-50"
+							>
+								Delete
+							</button>
+						{/if}
+						<button
+							type="submit"
+							disabled={savingCors}
+							class="rounded-lg bg-accent-500/15 px-3.5 py-1.5 text-sm font-medium text-accent-400 transition-colors hover:bg-accent-500/25 disabled:opacity-50"
+						>
+							Save
+						</button>
+					</div>
+				</div>
+				<textarea
+					bind:value={corsXml}
+					rows={6}
+					spellcheck={false}
+					placeholder="<CORSConfiguration>...</CORSConfiguration>"
 					class="w-full rounded-lg border border-surface-700 bg-surface-950 p-3 font-mono text-xs text-surface-200"
 				></textarea>
 			</form>

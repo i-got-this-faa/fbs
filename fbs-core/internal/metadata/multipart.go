@@ -33,6 +33,7 @@ type MultipartUpload struct {
 	RetentionMode      string
 	RetainUntilDate    string
 	LegalHoldStatus    string
+	ACLJSON            string
 }
 
 // MultipartPart represents a row in the multipart_parts table.
@@ -112,12 +113,12 @@ func NewMultipartUploadRepository(db *sql.DB) MultipartUploadRepository {
 	return &sqliteMultipartUploadRepository{db: db}
 }
 
-const multipartUploadSelectColumns = `id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires, tags_json, retention_mode, retain_until_date, legal_hold_status`
+const multipartUploadSelectColumns = `id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json`
 
 func (r *sqliteMultipartUploadRepository) Create(ctx context.Context, upload *MultipartUpload) error {
 	const q = `
-		INSERT INTO multipart_uploads (id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires, tags_json, retention_mode, retain_until_date, legal_hold_status)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		INSERT INTO multipart_uploads (id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	if upload.ContentType == "" {
 		upload.ContentType = "application/octet-stream"
@@ -172,6 +173,7 @@ func (r *sqliteMultipartUploadRepository) Create(ctx context.Context, upload *Mu
 		upload.RetentionMode,
 		upload.RetainUntilDate,
 		upload.LegalHoldStatus,
+		upload.ACLJSON,
 	)
 	if err != nil {
 		return fmt.Errorf("create multipart upload: %w", err)
@@ -615,7 +617,7 @@ func scanMultipartUpload(row rowScanner) (*MultipartUpload, error) {
 	var createdAt, statusUpdatedAt string
 	var metaStr, checksumAlgorithm, tagsStr sql.NullString
 
-	err := row.Scan(&u.ID, &u.BucketName, &u.Key, &u.ContentType, &u.Status, &createdAt, &statusUpdatedAt, &checksumAlgorithm, &metaStr, &u.StorageClass, &u.StorageTarget, &u.ContentEncoding, &u.ContentDisposition, &u.ContentLanguage, &u.CacheControl, &u.Expires, &tagsStr, &u.RetentionMode, &u.RetainUntilDate, &u.LegalHoldStatus)
+	err := row.Scan(&u.ID, &u.BucketName, &u.Key, &u.ContentType, &u.Status, &createdAt, &statusUpdatedAt, &checksumAlgorithm, &metaStr, &u.StorageClass, &u.StorageTarget, &u.ContentEncoding, &u.ContentDisposition, &u.ContentLanguage, &u.CacheControl, &u.Expires, &tagsStr, &u.RetentionMode, &u.RetainUntilDate, &u.LegalHoldStatus, &u.ACLJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrMultipartUploadNotFound
 	}

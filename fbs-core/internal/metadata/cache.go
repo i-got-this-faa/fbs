@@ -206,7 +206,7 @@ func objectKey(bucketName, key string) cacheKey {
 }
 
 func estimateBucketSize(bucket *Bucket) int64 {
-	size := bucketCacheOverhead + int64(len(bucket.Name)+len(bucket.OwnerID)+len(bucket.VersioningStatus)+len(bucket.ObjectLockDefaultMode))
+	size := bucketCacheOverhead + int64(len(bucket.Name)+len(bucket.OwnerID)+len(bucket.VersioningStatus)+len(bucket.ObjectLockDefaultMode)+len(bucket.PolicyJSON)+len(bucket.PublicAccessBlockJSON)+len(bucket.OwnershipControls)+len(bucket.ACLJSON)+len(bucket.CORSJSON))
 	for k, v := range bucket.Tags {
 		size += 64 + int64(len(k)+len(v))
 	}
@@ -214,7 +214,7 @@ func estimateBucketSize(bucket *Bucket) int64 {
 }
 
 func estimateObjectSize(object *Object) int64 {
-	size := objectCacheOverhead + int64(len(object.ID)+len(object.BucketName)+len(object.Key)+len(object.VersionID)+len(object.ETag)+len(object.ContentType)+len(object.ContentEncoding)+len(object.ContentDisposition)+len(object.ContentLanguage)+len(object.CacheControl)+len(object.Expires)+len(object.StoragePath)+len(object.StorageClass)+len(object.ChecksumCRC32)+len(object.ChecksumCRC32C)+len(object.ChecksumCRC64NVME)+len(object.ChecksumSHA1)+len(object.ChecksumSHA256)+len(object.RetentionMode)+len(object.RetainUntilDate)+len(object.LegalHoldStatus))
+	size := objectCacheOverhead + int64(len(object.ID)+len(object.BucketName)+len(object.Key)+len(object.VersionID)+len(object.ETag)+len(object.ContentType)+len(object.ContentEncoding)+len(object.ContentDisposition)+len(object.ContentLanguage)+len(object.CacheControl)+len(object.Expires)+len(object.StoragePath)+len(object.StorageClass)+len(object.ChecksumCRC32)+len(object.ChecksumCRC32C)+len(object.ChecksumCRC64NVME)+len(object.ChecksumSHA1)+len(object.ChecksumSHA256)+len(object.RetentionMode)+len(object.RetainUntilDate)+len(object.LegalHoldStatus)+len(object.ACLJSON))
 	if object.UserMetadata != nil {
 		size += 64 // map header and initial allocation
 	}
@@ -321,6 +321,31 @@ func (r *cachedBucketRepository) UpdateObjectLock(ctx context.Context, name stri
 func (r *cachedBucketRepository) UpdateTags(ctx context.Context, name string, tags map[string]string) error {
 	defer r.cache.evictBucket(name)
 	return r.delegate.UpdateTags(ctx, name, tags)
+}
+
+func (r *cachedBucketRepository) UpdatePolicy(ctx context.Context, name, policyJSON string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdatePolicy(ctx, name, policyJSON)
+}
+
+func (r *cachedBucketRepository) UpdatePublicAccessBlock(ctx context.Context, name, blockJSON string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdatePublicAccessBlock(ctx, name, blockJSON)
+}
+
+func (r *cachedBucketRepository) UpdateOwnershipControls(ctx context.Context, name, ownership string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateOwnershipControls(ctx, name, ownership)
+}
+
+func (r *cachedBucketRepository) UpdateACL(ctx context.Context, name, aclJSON string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateACL(ctx, name, aclJSON)
+}
+
+func (r *cachedBucketRepository) UpdateCORS(ctx context.Context, name, corsJSON string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateCORS(ctx, name, corsJSON)
 }
 
 func (r *cachedBucketRepository) Delete(ctx context.Context, name string) error {

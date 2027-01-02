@@ -21,6 +21,18 @@ type Bucket struct {
 	ObjectLockDefaultDays  int
 	ObjectLockDefaultYears int
 	Tags                   map[string]string
+	PolicyJSON             string
+	PublicAccessBlockJSON  string
+	OwnershipControls      string
+	ACLJSON                string
+	CORSJSON               string
+}
+
+func (b *Bucket) EffectiveOwnershipControls() string {
+	if b == nil || b.OwnershipControls == "" {
+		return "BucketOwnerEnforced"
+	}
+	return b.OwnershipControls
 }
 
 // BucketRepository defines CRUD operations for buckets.
@@ -34,6 +46,11 @@ type BucketRepository interface {
 	UpdateVersioning(ctx context.Context, name, status string) error
 	UpdateObjectLock(ctx context.Context, name string, enabled bool, mode string, days, years int) error
 	UpdateTags(ctx context.Context, name string, tags map[string]string) error
+	UpdatePolicy(ctx context.Context, name, policyJSON string) error
+	UpdatePublicAccessBlock(ctx context.Context, name, blockJSON string) error
+	UpdateOwnershipControls(ctx context.Context, name, ownership string) error
+	UpdateACL(ctx context.Context, name, aclJSON string) error
+	UpdateCORS(ctx context.Context, name, corsJSON string) error
 	Delete(ctx context.Context, name string) error
 	// DeleteWithObjects atomically removes a bucket and its objects, rejecting
 	// any multipart upload state with ErrBucketHasMultipartUploads. Returned
@@ -54,16 +71,20 @@ func NewBucketRepository(db *sql.DB) BucketRepository {
 	return &sqliteBucketRepository{db: db}
 }
 
-const bucketSelectColumns = `name, owner_id, created_at, default_storage_class, versioning_status, object_lock_enabled, object_lock_default_mode, object_lock_default_days, object_lock_default_years, tags_json`
+const bucketSelectColumns = `name, owner_id, created_at, default_storage_class, versioning_status, object_lock_enabled, object_lock_default_mode, object_lock_default_days, object_lock_default_years, tags_json, policy_json, public_access_block_json, ownership_controls, acl_json, cors_json`
 
 func (r *sqliteBucketRepository) Create(ctx context.Context, bucket *Bucket) error {
 	const q = `
-		INSERT INTO buckets (name, owner_id, created_at, default_storage_class, versioning_status, object_lock_enabled, object_lock_default_mode, object_lock_default_days, object_lock_default_years, tags_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		INSERT INTO buckets (name, owner_id, created_at, default_storage_class, versioning_status, object_lock_enabled, object_lock_default_mode, object_lock_default_days, object_lock_default_years, tags_json, policy_json, public_access_block_json, ownership_controls, acl_json, cors_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	defaultClass := bucket.DefaultStorageClass
 	if defaultClass == "" {
 		defaultClass = StorageClassStandard
+	}
+	ownership := bucket.OwnershipControls
+	if ownership == "" {
+		ownership = "BucketOwnerEnforced"
 	}
 	var tagsStr *string
 	if len(bucket.Tags) > 0 {
@@ -84,6 +105,11 @@ func (r *sqliteBucketRepository) Create(ctx context.Context, bucket *Bucket) err
 		bucket.ObjectLockDefaultDays,
 		bucket.ObjectLockDefaultYears,
 		tagsStr,
+		bucket.PolicyJSON,
+		bucket.PublicAccessBlockJSON,
+		ownership,
+		bucket.ACLJSON,
+		bucket.CORSJSON,
 	)
 	if err != nil {
 		return fmt.Errorf("create bucket: %w", err)
@@ -245,6 +271,61 @@ func (r *sqliteBucketRepository) UpdateTags(ctx context.Context, name string, ta
 	return nil
 }
 
+func (r *sqliteBucketRepository) UpdatePolicy(ctx context.Context, name, policyJSON string) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE buckets SET policy_json = ? WHERE name = ?`, policyJSON, name)
+	if err != nil {
+		return fmt.Errorf("update bucket policy: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrBucketNotFound
+	}
+	return nil
+}
+
+func (r *sqliteBucketRepository) UpdatePublicAccessBlock(ctx context.Context, name, blockJSON string) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE buckets SET public_access_block_json = ? WHERE name = ?`, blockJSON, name)
+	if err != nil {
+		return fmt.Errorf("update bucket public access block: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrBucketNotFound
+	}
+	return nil
+}
+
+func (r *sqliteBucketRepository) UpdateOwnershipControls(ctx context.Context, name, ownership string) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE buckets SET ownership_controls = ? WHERE name = ?`, ownership, name)
+	if err != nil {
+		return fmt.Errorf("update bucket ownership controls: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrBucketNotFound
+	}
+	return nil
+}
+
+func (r *sqliteBucketRepository) UpdateACL(ctx context.Context, name, aclJSON string) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE buckets SET acl_json = ? WHERE name = ?`, aclJSON, name)
+	if err != nil {
+		return fmt.Errorf("update bucket acl: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrBucketNotFound
+	}
+	return nil
+}
+
+func (r *sqliteBucketRepository) UpdateCORS(ctx context.Context, name, corsJSON string) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE buckets SET cors_json = ? WHERE name = ?`, corsJSON, name)
+	if err != nil {
+		return fmt.Errorf("update bucket cors: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrBucketNotFound
+	}
+	return nil
+}
+
 func (r *sqliteBucketRepository) Delete(ctx context.Context, name string) error {
 	const q = `DELETE FROM buckets WHERE name = ?`
 
@@ -274,6 +355,7 @@ func scanBucket(row rowScanner) (*Bucket, error) {
 		&b.Name, &b.OwnerID, &createdAt, &b.DefaultStorageClass,
 		&b.VersioningStatus, &b.ObjectLockEnabled, &b.ObjectLockDefaultMode,
 		&b.ObjectLockDefaultDays, &b.ObjectLockDefaultYears, &tagsStr,
+		&b.PolicyJSON, &b.PublicAccessBlockJSON, &b.OwnershipControls, &b.ACLJSON, &b.CORSJSON,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrBucketNotFound

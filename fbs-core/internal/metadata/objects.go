@@ -60,6 +60,7 @@ type Object struct {
 	RetentionMode      string
 	RetainUntilDate    string
 	LegalHoldStatus    string
+	ACLJSON            string
 }
 
 func (o *Object) EffectiveVersionID() string {
@@ -131,11 +132,11 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 		INSERT INTO objects (id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
 			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class,
 			content_encoding, content_disposition, content_language, cache_control, expires, parts_json,
-			version_id, tags_json, retention_mode, retain_until_date, legal_hold_status)
+			version_id, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?)
+			?, ?, ?, ?, ?, ?)
 		ON CONFLICT(bucket_name, key) DO UPDATE SET
 			id = excluded.id,
 			size = excluded.size,
@@ -163,7 +164,8 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 			tags_json = excluded.tags_json,
 			retention_mode = excluded.retention_mode,
 			retain_until_date = excluded.retain_until_date,
-			legal_hold_status = excluded.legal_hold_status`
+			legal_hold_status = excluded.legal_hold_status,
+			acl_json = excluded.acl_json`
 
 	if obj.CreatedAt.IsZero() {
 		obj.CreatedAt = time.Now().UTC()
@@ -210,7 +212,7 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 		nullify(obj.ChecksumSHA1), nullify(obj.ChecksumSHA256),
 		metaStr, obj.EffectiveStorageClass(),
 		obj.ContentEncoding, obj.ContentDisposition, obj.ContentLanguage, obj.CacheControl, obj.Expires, partsStr,
-		obj.EffectiveVersionID(), tagsStr, obj.RetentionMode, obj.RetainUntilDate, obj.LegalHoldStatus,
+		obj.EffectiveVersionID(), tagsStr, obj.RetentionMode, obj.RetainUntilDate, obj.LegalHoldStatus, obj.ACLJSON,
 	)
 	if err != nil {
 		return fmt.Errorf("create object: %w", err)
@@ -221,7 +223,7 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 const objectSelectColumns = `id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
 	is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class,
 	content_encoding, content_disposition, content_language, cache_control, expires, parts_json,
-	version_id, tags_json, retention_mode, retain_until_date, legal_hold_status`
+	version_id, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json`
 
 func (r *sqliteObjectRepository) GetByKey(ctx context.Context, bucketName, key string) (*Object, error) {
 	const q = `SELECT ` + objectSelectColumns + ` FROM objects WHERE bucket_name = ? AND key = ?`
@@ -428,7 +430,7 @@ func scanObject(row rowScanner) (*Object, error) {
 	err := row.Scan(&o.ID, &o.BucketName, &o.Key, &o.Size, &o.ETag, &o.ContentType, &o.StoragePath, &createdAt, &updatedAt,
 		&o.IsMultipart, &o.PartsCount, &csCRC32, &csCRC32C, &csCRC64NVME, &csSHA1, &csSHA256, &metaStr, &o.StorageClass,
 		&o.ContentEncoding, &o.ContentDisposition, &o.ContentLanguage, &o.CacheControl, &o.Expires, &partsStr,
-		&o.VersionID, &tagsStr, &o.RetentionMode, &o.RetainUntilDate, &o.LegalHoldStatus)
+		&o.VersionID, &tagsStr, &o.RetentionMode, &o.RetainUntilDate, &o.LegalHoldStatus, &o.ACLJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrObjectNotFound
 	}

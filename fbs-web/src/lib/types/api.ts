@@ -310,6 +310,19 @@ export interface ObjectVersionItem {
 	storageClass?: string;
 }
 
+export interface PublicAccessBlockConfig {
+	blockPublicAcls: boolean;
+	ignorePublicAcls: boolean;
+	blockPublicPolicy: boolean;
+	restrictPublicBuckets: boolean;
+}
+
+export type BucketObjectOwnership =
+	| ''
+	| 'BucketOwnerEnforced'
+	| 'BucketOwnerPreferred'
+	| 'ObjectWriter';
+
 // ── Resource Grants (mini-IAM) ──────────────────────────────────────────────
 export const GRANT_ACTIONS = [
 	's3:ListBucket',
@@ -431,4 +444,18 @@ export interface FbsClient {
 		status: 'ON' | 'OFF',
 		versionId?: string
 	): Promise<void>;
+	// Access control and CORS
+	getBucketPolicy(bucket: string): Promise<string | null>;
+	putBucketPolicy(bucket: string, policyJson: string): Promise<void>;
+	deleteBucketPolicy(bucket: string): Promise<void>;
+	getPublicAccessBlock(bucket: string): Promise<PublicAccessBlockConfig>;
+	putPublicAccessBlock(bucket: string, config: PublicAccessBlockConfig): Promise<void>;
+	getBucketOwnershipControls(bucket: string): Promise<BucketObjectOwnership>;
+	putBucketOwnershipControls(
+		bucket: string,
+		ownership: 'BucketOwnerEnforced' | 'BucketOwnerPreferred' | 'ObjectWriter'
+	): Promise<void>;
+	getBucketCorsXml(bucket: string): Promise<string | null>;
+	putBucketCorsXml(bucket: string, xml: string): Promise<void>;
+	deleteBucketCors(bucket: string): Promise<void>;
 }

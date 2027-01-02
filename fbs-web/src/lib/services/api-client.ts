@@ -4,6 +4,7 @@ import type {
 	Bucket,
 	BucketLocation,
 	BucketObjectLockConfig,
+	BucketObjectOwnership,
 	BucketVersioningStatus,
 	CopyObjectRequest,
 	CopyObjectResult,
@@ -20,6 +21,7 @@ import type {
 	ObjectListingV1,
 	ObjectMetadata,
 	ObjectVersionItem,
+	PublicAccessBlockConfig,
 	PublicObjectUrl,
 	PublicObjectUrlOptions,
 	S3BucketList,
@@ -56,6 +58,8 @@ import {
 	buildDeleteObjectsXml,
 	buildLegalHoldXml,
 	buildObjectLockConfigXml,
+	buildOwnershipControlsXml,
+	buildPublicAccessBlockXml,
 	buildTaggingXml,
 	parseBucketLocation,
 	parseBucketVersioning,
@@ -66,6 +70,8 @@ import {
 	parseListObjectsV1,
 	parseListObjectVersions,
 	parseObjectLockConfig,
+	parseOwnershipControls,
+	parsePublicAccessBlock,
 	parseTagging
 } from '$lib/utils/s3-xml';
 
@@ -1201,6 +1207,115 @@ export class FbsApiClient implements FbsClient {
 		);
 		if (!res.ok) {
 			await this.throwS3Error(res, 'Failed to update legal hold');
+		}
+	}
+
+	// ── Access control and CORS ──────────────────────────────────────────
+	async getBucketPolicy(bucket: string): Promise<string | null> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?policy`);
+		if (res.status === 404) return null;
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load bucket policy');
+		}
+		return res.text();
+	}
+
+	async putBucketPolicy(bucket: string, policyJson: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?policy`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: policyJson
+		});
+		if (!res.ok && res.status !== 204) {
+			await this.throwS3Error(res, 'Failed to save bucket policy');
+		}
+	}
+
+	async deleteBucketPolicy(bucket: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?policy`, {
+			method: 'DELETE'
+		});
+		if (!res.ok && res.status !== 204) {
+			await this.throwS3Error(res, 'Failed to delete bucket policy');
+		}
+	}
+
+	async getPublicAccessBlock(bucket: string): Promise<PublicAccessBlockConfig> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?publicAccessBlock`);
+		if (res.status === 404) {
+			return {
+				blockPublicAcls: false,
+				ignorePublicAcls: false,
+				blockPublicPolicy: false,
+				restrictPublicBuckets: false
+			};
+		}
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load public access block');
+		}
+		return parsePublicAccessBlock(await res.text());
+	}
+
+	async putPublicAccessBlock(bucket: string, config: PublicAccessBlockConfig): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?publicAccessBlock`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body: buildPublicAccessBlockXml(config)
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to save public access block');
+		}
+	}
+
+	async getBucketOwnershipControls(bucket: string): Promise<BucketObjectOwnership> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?ownershipControls`);
+		if (res.status === 404) return '';
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load ownership controls');
+		}
+		return parseOwnershipControls(await res.text());
+	}
+
+	async putBucketOwnershipControls(
+		bucket: string,
+		ownership: 'BucketOwnerEnforced' | 'BucketOwnerPreferred' | 'ObjectWriter'
+	): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?ownershipControls`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body: buildOwnershipControlsXml(ownership)
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to save ownership controls');
+		}
+	}
+
+	async getBucketCorsXml(bucket: string): Promise<string | null> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?cors`);
+		if (res.status === 404) return null;
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load bucket CORS rules');
+		}
+		return res.text();
+	}
+
+	async putBucketCorsXml(bucket: string, xml: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?cors`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body: xml
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to save bucket CORS rules');
+		}
+	}
+
+	async deleteBucketCors(bucket: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?cors`, {
+			method: 'DELETE'
+		});
+		if (!res.ok && res.status !== 204) {
+			await this.throwS3Error(res, 'Failed to delete bucket CORS rules');
 		}
 	}
 }

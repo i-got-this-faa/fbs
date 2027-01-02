@@ -782,16 +782,13 @@ func TestNotImplementedSubresources(t *testing.T) {
 		method string
 		path   string
 	}{
-		{http.MethodGet, "/" + env.bucket + "?acl"},
-		{http.MethodPut, "/" + env.bucket + "?acl"},
-		{http.MethodGet, "/" + env.bucket + "/object.txt?acl"},
-		{http.MethodPut, "/" + env.bucket + "/object.txt?acl"},
-		{http.MethodGet, "/" + env.bucket + "?cors"},
-		{http.MethodPut, "/" + env.bucket + "?cors"},
-		{http.MethodDelete, "/" + env.bucket + "?cors"},
-		{http.MethodGet, "/" + env.bucket + "?policy"},
-		{http.MethodPut, "/" + env.bucket + "?policy"},
-		{http.MethodDelete, "/" + env.bucket + "?policy"},
+		{http.MethodGet, "/" + env.bucket + "?accelerate"},
+		{http.MethodPut, "/" + env.bucket + "?accelerate"},
+		{http.MethodGet, "/" + env.bucket + "/object.txt?torrent"},
+		{http.MethodGet, "/" + env.bucket + "?requestPayment"},
+		{http.MethodGet, "/" + env.bucket + "?analytics"},
+		{http.MethodGet, "/" + env.bucket + "?inventory"},
+		{http.MethodGet, "/" + env.bucket + "?metrics"},
 	}
 	for _, tc := range cases {
 		resp := env.do(t, tc.method, tc.path, "", nil)

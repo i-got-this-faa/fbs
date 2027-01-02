@@ -438,6 +438,30 @@ CREATE INDEX IF NOT EXISTS idx_object_versions_storage_path
 			return err
 		},
 	},
+	{
+		version: 20,
+		name:    "add_bucket_policy_acl_cors_and_ownership",
+		run: func(tx *sql.Tx) error {
+			cols := []struct {
+				table, name, typ, def string
+			}{
+				{"buckets", "policy_json", "TEXT", "''"},
+				{"buckets", "public_access_block_json", "TEXT", "''"},
+				{"buckets", "ownership_controls", "TEXT", "'BucketOwnerEnforced'"},
+				{"buckets", "acl_json", "TEXT", "''"},
+				{"buckets", "cors_json", "TEXT", "''"},
+				{"objects", "acl_json", "TEXT", "''"},
+				{"object_versions", "acl_json", "TEXT", "''"},
+				{"multipart_uploads", "acl_json", "TEXT", "''"},
+			}
+			for _, c := range cols {
+				if err := addColumnIfMissing(tx, c.table, c.name, c.typ, c.def); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	},
 }
 
 // validSQLIdentifier matches simple SQLite identifiers: letter/digit/underscore,

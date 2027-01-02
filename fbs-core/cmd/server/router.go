@@ -20,7 +20,7 @@ import (
 func newRouter(cfg config.Config, logger *slog.Logger, app *app) http.Handler {
 	managementAuthError := auth.LogInternalErrors(logger, management.WriteAuthError)
 	s3AuthError := auth.LogInternalErrors(logger, writeS3AuthError)
-	s3Auth := requireS3AuthOrBrowserPost(app.authChain, s3AuthError)
+	s3Auth := requireS3AuthOrAnonymous(app.authChain, s3AuthError)
 	base := httpapi.NewRouter(cfg, logger, func(r chi.Router) {
 		s3.RegisterPublicReadRoutes(r, app.objects)
 		s3.RegisterShareLinkRoutes(r, app.objects)
@@ -45,33 +45,42 @@ func newRouter(cfg config.Config, logger *slog.Logger, app *app) http.Handler {
 		})
 		r.Group(func(s3Routes chi.Router) {
 			s3Routes.Use(appmiddleware.S3Headers)
-			s3Routes.Use(auth.RequireAuthentication(app.authChain, s3AuthError))
+			s3Routes.Use(s3Auth)
 			s3.RegisterObjectMutationRoutes(s3Routes, app.objects)
 		})
 		// registerExtraRoutes is a no-op unless built with -tags testendpoints,
 		// which compiles in the /_health/auth debug endpoint.
 		registerExtraRoutes(r, app.authChain, auth.LogInternalErrors(logger, writeJSONAuthError))
 	})
-	return s3.VirtualHostRouter(cfg.S3Domains, cfg.PublicBaseURL)(base)
+	withBucketCORS := s3.BucketCORSMiddleware(app.objects.Buckets, cfg.CORSAllowedOrigins)(base)
+	return s3.VirtualHostRouter(cfg.S3Domains, cfg.PublicBaseURL)(withBucketCORS)
 }
 
-// requireS3AuthOrBrowserPost authenticates standard S3 requests while letting
-// multipart/form-data browser POST uploads authenticate via their signed policy
-// fields inside PostObject.
-func requireS3AuthOrBrowserPost(authenticator auth.Authenticator, onError auth.UnauthorizedResponder) func(http.Handler) http.Handler {
-	standard := auth.RequireAuthentication(authenticator, onError)
+// requireS3AuthOrAnonymous authenticates S3 requests when credentials are
+// present, rejects invalid credentials immediately, and passes an anonymous
+// principal on bucket/object paths so bucket policies and ACLs can authorize
+// public access (while keeping ListBuckets on "/" authenticated).
+func requireS3AuthOrAnonymous(authenticator auth.Authenticator, onError auth.UnauthorizedResponder) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		protected := standard(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if s3.IsBrowserPostUpload(r) {
 				if p, err := authenticator.Authenticate(r); err == nil {
 					next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 					return
 				}
-				next.ServeHTTP(w, r)
+				next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{Anonymous: true})))
 				return
 			}
-			protected.ServeHTTP(w, r)
+			p, err := authenticator.Authenticate(r)
+			if err == nil {
+				next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
+				return
+			}
+			if errors.Is(err, auth.ErrMissingAuth) && r.URL.Path != "/" {
+				next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{Anonymous: true})))
+				return
+			}
+			onError(w, r, err)
 		})
 	}
 }
