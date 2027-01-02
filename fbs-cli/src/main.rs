@@ -54,6 +54,26 @@ enum Command {
         #[arg(long)]
         content_type: Option<String>,
 
+        /// Set the object Cache-Control header.
+        #[arg(long)]
+        cache_control: Option<String>,
+
+        /// Set the object Content-Encoding header.
+        #[arg(long)]
+        content_encoding: Option<String>,
+
+        /// Set the object Content-Disposition header.
+        #[arg(long)]
+        content_disposition: Option<String>,
+
+        /// Set the object Content-Language header.
+        #[arg(long)]
+        content_language: Option<String>,
+
+        /// Set custom object metadata as KEY=VALUE (repeatable).
+        #[arg(long = "meta", value_name = "KEY=VALUE")]
+        meta: Vec<String>,
+
         /// Emit structured JSON instead of only the URL.
         #[arg(long)]
         json: bool,
@@ -118,6 +138,11 @@ fn main() {
             permanent,
             alias,
             content_type,
+            cache_control,
+            content_encoding,
+            content_disposition,
+            content_language,
+            meta,
             json,
         } => fbs_cli::commands::upload(fbs_cli::commands::UploadArgs {
             file,
@@ -127,6 +152,11 @@ fn main() {
             permanent,
             alias,
             content_type,
+            cache_control,
+            content_encoding,
+            content_disposition,
+            content_language,
+            meta,
             json,
         }),
         Command::List {

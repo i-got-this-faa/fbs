@@ -46,6 +46,8 @@ type Config struct {
 	DataDir                  string
 	DevMode                  bool
 	AllowOrphanQuarantine    bool
+	DisableSigV2             bool
+	S3Domains                []string
 	PublicBaseURL            string
 	MetadataCacheSizeBytes   int64
 	S3CacheControl           string
@@ -153,6 +155,12 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	allowOrphanQuarantineFlag := flagSet.Bool("allow-orphan-quarantine", allowOrphanQuarantine, "Allow startup reconciliation to quarantine a large share of orphaned backing files")
+	disableSigV2, err := boolFromEnvStrict("FBS_DISABLE_SIGV2", defaults.DisableSigV2)
+	if err != nil {
+		return Config{}, err
+	}
+	disableSigV2Flag := flagSet.Bool("disable-sigv2", disableSigV2, "Disable AWS Signature Version 2 authentication (SigV4 and Bearer only)")
+	s3Domain := flagSet.String("s3-domain", envOrDefault("FBS_S3_DOMAIN", ""), "Comma-separated base domains for virtual-hosted S3 bucket addressing")
 	publicBaseURL := flagSet.String("public-base-url", envOrDefault("FBS_PUBLIC_BASE_URL", defaults.PublicBaseURL), "Public base URL for ingress deployments")
 	metadataCacheSizeFlag := flagSet.String("metadata-cache-size", strconv.FormatInt(metadataCacheSize, 10), "Metadata cache byte budget")
 	s3CacheControl := flagSet.String("s3-cache-control", envRawOrDefault("FBS_S3_CACHE_CONTROL", defaults.S3CacheControl), "Cache-Control for authenticated S3 object reads")
@@ -189,6 +197,8 @@ func Load() (Config, error) {
 		DataDir:                  strings.TrimSpace(*dataDir),
 		DevMode:                  *devModeFlag,
 		AllowOrphanQuarantine:    *allowOrphanQuarantineFlag,
+		DisableSigV2:             *disableSigV2Flag,
+		S3Domains:                normalizeDomains(*s3Domain),
 		PublicBaseURL:            strings.TrimSpace(*publicBaseURL),
 		MetadataCacheSizeBytes:   parsedMetadataCacheSize,
 		S3CacheControl:           strings.TrimSpace(*s3CacheControl),
@@ -393,6 +403,21 @@ func splitCSV(value string) []string {
 	}
 
 	return cleaned
+}
+
+func normalizeDomains(value string) []string {
+	raw := splitCSV(value)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	for _, domain := range raw {
+		d := strings.ToLower(strings.Trim(strings.TrimSpace(domain), "."))
+		if d != "" {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func boolFromEnvStrict(key string, fallback bool) (bool, error) {

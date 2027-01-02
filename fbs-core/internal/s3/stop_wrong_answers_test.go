@@ -195,7 +195,7 @@ func TestListObjectsV1DelimiterNextMarkerIsCommonPrefix(t *testing.T) {
 }
 
 func TestRejectUnconfiguredVirtualHostMiddleware(t *testing.T) {
-	mw := RejectUnconfiguredVirtualHost("https://fbs.jr4.in")
+	mw := VirtualHostRouter(nil, "https://fbs.jr4.in")
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))

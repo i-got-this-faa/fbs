@@ -96,13 +96,30 @@ func (s *SigV4Authenticator) authenticateHeader(r *http.Request) (Principal, err
 		return Principal{}, ErrInactiveUser
 	}
 
+	const (
+		streamingSignedPayload        = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD"
+		streamingSignedPayloadTrailer = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER"
+	)
+
 	payloadHash := getPayloadHash(r)
 	canonicalRequest := buildCanonicalRequest(r, signedHeaders, payloadHash)
 	stringToSign := buildStringToSign(amzDate, credential, canonicalRequest)
-	expectedSignature := computeSignature(user.SigV4SecretKey, credDate, region, service, stringToSign)
+	signingKey := deriveSigningKey(user.SigV4SecretKey, credDate, region, service)
+	expectedSignature := hex.EncodeToString(hmacSHA256(signingKey, stringToSign))
 
 	if !hmac.Equal([]byte(signature), []byte(expectedSignature)) {
 		return Principal{}, ErrInvalidCredentials
+	}
+
+	var streamSigning *StreamSigningInfo
+	if payloadHash == streamingSignedPayload || payloadHash == streamingSignedPayloadTrailer {
+		scope := credDate + "/" + region + "/" + service + "/" + sigV4Terminator
+		streamSigning = &StreamSigningInfo{
+			SeedSignature:   signature,
+			SigningKey:      signingKey,
+			AmzDate:         amzDate,
+			CredentialScope: scope,
+		}
 	}
 
 	return Principal{
@@ -113,6 +130,7 @@ func (s *SigV4Authenticator) authenticateHeader(r *http.Request) (Principal, err
 		DevMode:           false,
 		SignedHeaders:     signedHeaders,
 		SignedPayloadHash: payloadHash,
+		StreamSigning:     streamSigning,
 	}, nil
 }
 
@@ -331,10 +349,7 @@ func getPayloadHash(r *http.Request) string {
 func buildCanonicalRequest(r *http.Request, signedHeadersStr, payloadHash string) string {
 	signedHeaders := strings.Split(signedHeadersStr, ";")
 
-	canonicalURI := r.URL.EscapedPath()
-	if canonicalURI == "" {
-		canonicalURI = "/"
-	}
+	canonicalURI := requestCanonicalURI(r)
 
 	canonicalQueryString := buildCanonicalQueryString(r.URL, nil)
 	canonicalHeaders := buildCanonicalHeaders(r, signedHeaders)
@@ -352,10 +367,7 @@ func buildCanonicalRequest(r *http.Request, signedHeadersStr, payloadHash string
 func buildCanonicalRequestForQuery(r *http.Request, signedHeadersStr, payloadHash string) string {
 	signedHeaders := strings.Split(signedHeadersStr, ";")
 
-	canonicalURI := r.URL.EscapedPath()
-	if canonicalURI == "" {
-		canonicalURI = "/"
-	}
+	canonicalURI := requestCanonicalURI(r)
 
 	// Exclude X-Amz-Signature from canonical query string
 	canonicalQueryString := buildCanonicalQueryString(r.URL, map[string]bool{
@@ -371,6 +383,20 @@ func buildCanonicalRequestForQuery(r *http.Request, signedHeadersStr, payloadHas
 		signedHeadersStr,
 		payloadHash,
 	}, "\n")
+}
+
+func requestCanonicalURI(r *http.Request) string {
+	if uri, ok := CanonicalURIFromContext(r.Context()); ok {
+		if uri == "" {
+			return "/"
+		}
+		return uri
+	}
+	canonicalURI := r.URL.EscapedPath()
+	if canonicalURI == "" {
+		return "/"
+	}
+	return canonicalURI
 }
 
 func buildCanonicalHeaders(r *http.Request, signedHeaders []string) string {
@@ -495,14 +521,32 @@ func buildStringToSign(timestamp, credentialScope, canonicalRequest string) stri
 	}, "\n")
 }
 
-func computeSignature(secretKey, date, region, service, stringToSign string) string {
+func deriveSigningKey(secretKey, date, region, service string) []byte {
 	kSecret := []byte("AWS4" + secretKey)
 	kDate := hmacSHA256(kSecret, date)
 	kRegion := hmacSHA256(kDate, region)
 	kService := hmacSHA256(kRegion, service)
-	kSigning := hmacSHA256(kService, sigV4Terminator)
-	signature := hmacSHA256(kSigning, stringToSign)
+	return hmacSHA256(kService, sigV4Terminator)
+}
+
+func computeSignature(secretKey, date, region, service, stringToSign string) string {
+	signature := hmacSHA256(deriveSigningKey(secretKey, date, region, service), stringToSign)
 	return hex.EncodeToString(signature)
+}
+
+// VerifySigV4PostPolicy checks a browser POST form upload policy signature.
+func VerifySigV4PostPolicy(secretKey, credential, base64Policy, signature string) bool {
+	_, date, region, service, err := parseCredential(credential)
+	if err != nil {
+		return false
+	}
+	expected := computeSignature(secretKey, date, region, service, base64Policy)
+	return hmac.Equal([]byte(signature), []byte(expected))
+}
+
+// ParseSigV4Credential validates and splits a SigV4 credential string.
+func ParseSigV4Credential(credential string) (accessKeyID, date, region, service string, err error) {
+	return parseCredential(credential)
 }
 
 func hmacSHA256(key []byte, data string) []byte {

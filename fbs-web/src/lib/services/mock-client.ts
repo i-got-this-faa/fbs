@@ -552,6 +552,7 @@ export class MockFbsClient implements FbsClient {
 			size: obj.size,
 			etag: obj.etag,
 			contentType: obj.contentType,
+			storageClass: 'STANDARD',
 			lastModified: obj.updatedAt
 		};
 	}

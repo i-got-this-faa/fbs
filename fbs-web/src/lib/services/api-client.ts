@@ -676,12 +676,30 @@ export class FbsApiClient implements FbsClient {
 	/** S3 HeadObject: HEAD /{bucket}/{key} */
 	async headObject(bucket: string, key: string): Promise<ObjectMetadata> {
 		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}/${encodeObjectKeyPath(key)}`, {
-			method: 'HEAD'
+			method: 'HEAD',
+			headers: { 'x-amz-checksum-mode': 'ENABLED' }
 		});
 
 		if (!res.ok) {
 			await this.throwS3Error(res, 'Failed to get object metadata');
 		}
+
+		const userMetadata: Record<string, string> = {};
+		res.headers.forEach((value, headerName) => {
+			const lower = headerName.toLowerCase();
+			if (lower.startsWith('x-amz-meta-')) {
+				userMetadata[lower.slice('x-amz-meta-'.length)] = value;
+			}
+		});
+
+		const checksums = {
+			crc32: res.headers.get('x-amz-checksum-crc32') ?? undefined,
+			crc32c: res.headers.get('x-amz-checksum-crc32c') ?? undefined,
+			crc64nvme: res.headers.get('x-amz-checksum-crc64nvme') ?? undefined,
+			sha1: res.headers.get('x-amz-checksum-sha1') ?? undefined,
+			sha256: res.headers.get('x-amz-checksum-sha256') ?? undefined
+		};
+		const hasChecksums = Object.values(checksums).some(Boolean);
 
 		return {
 			key,
@@ -689,6 +707,14 @@ export class FbsApiClient implements FbsClient {
 			size: Number(res.headers.get('content-length') ?? 0),
 			etag: res.headers.get('etag') ?? '',
 			contentType: res.headers.get('content-type') ?? 'application/octet-stream',
+			contentEncoding: res.headers.get('content-encoding') ?? undefined,
+			contentDisposition: res.headers.get('content-disposition') ?? undefined,
+			contentLanguage: res.headers.get('content-language') ?? undefined,
+			cacheControl: res.headers.get('cache-control') ?? undefined,
+			expires: res.headers.get('expires') ?? undefined,
+			storageClass: res.headers.get('x-amz-storage-class') ?? 'STANDARD',
+			checksums: hasChecksums ? checksums : undefined,
+			userMetadata: Object.keys(userMetadata).length > 0 ? userMetadata : undefined,
 			lastModified: res.headers.get('last-modified') ?? new Date().toISOString()
 		};
 	}
@@ -755,8 +781,18 @@ export class FbsApiClient implements FbsClient {
 		if (data.metadataDirective) {
 			headers['x-amz-metadata-directive'] = data.metadataDirective;
 		}
-		if (data.metadataDirective === 'REPLACE' && data.contentType) {
-			headers['Content-Type'] = data.contentType;
+		if (data.metadataDirective === 'REPLACE') {
+			if (data.contentType) headers['Content-Type'] = data.contentType;
+			if (data.contentEncoding) headers['Content-Encoding'] = data.contentEncoding;
+			if (data.contentDisposition) headers['Content-Disposition'] = data.contentDisposition;
+			if (data.contentLanguage) headers['Content-Language'] = data.contentLanguage;
+			if (data.cacheControl) headers['Cache-Control'] = data.cacheControl;
+			if (data.expires) headers['Expires'] = data.expires;
+			if (data.userMetadata) {
+				for (const [k, v] of Object.entries(data.userMetadata)) {
+					if (k.trim()) headers[`x-amz-meta-${k.trim().toLowerCase()}`] = v;
+				}
+			}
 		}
 
 		const res = await this.s3Fetch(

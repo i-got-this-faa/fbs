@@ -4,13 +4,17 @@ import "github.com/go-chi/chi/v5"
 
 func RegisterBucketRoutes(r chi.Router, h *ObjectHandlers) {
 	r.Get("/", h.ListBuckets)
-	// Multi-object delete is POST /{bucket}?delete per the S3 API (boto3/aws-cli).
-	// DELETE /{bucket}?delete is also accepted because fbs-web sends DeleteObjects that way.
-	r.Post("/{bucket}", h.DispatchBucketPost)
-	r.Put("/{bucket}", h.DispatchBucketPut)
-	r.Get("/{bucket}", h.DispatchBucketGet)
-	r.Head("/{bucket}", h.DispatchBucketHead)
-	r.Delete("/{bucket}", h.DispatchBucketDelete)
+	// Support both /{bucket} and /{bucket}/ because SDKs such as AWS JS v3,
+	// minio-go, and restic send trailing slashes on bucket operations.
+	for _, pattern := range []string{"/{bucket}", "/{bucket}/"} {
+		// Multi-object delete is POST /{bucket}?delete per the S3 API (boto3/aws-cli).
+		// DELETE /{bucket}?delete is also accepted because fbs-web sends DeleteObjects that way.
+		r.Post(pattern, h.DispatchBucketPost)
+		r.Put(pattern, h.DispatchBucketPut)
+		r.Get(pattern, h.DispatchBucketGet)
+		r.Head(pattern, h.DispatchBucketHead)
+		r.Delete(pattern, h.DispatchBucketDelete)
+	}
 }
 
 func RegisterObjectRoutes(r chi.Router, h *ObjectHandlers) {

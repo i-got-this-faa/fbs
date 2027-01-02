@@ -71,15 +71,15 @@ These AWS-specific cloud services return clean `501 NotImplemented` errors:
 
 ### Layer 3: Modern Clients and Protocol Parity (`s3/modern-clients`, target v0.5.0)
 
-- [ ] Streaming `aws-chunked` decoder: `STREAMING-UNSIGNED-PAYLOAD-TRAILER`, `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`, `STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER`, `x-amz-decoded-content-length`, and trailing checksums (`CRC32`, `CRC32C`, `CRC64NVME`, `SHA1`, `SHA256`).
-- [ ] Accept trailing slashes on all bucket routes (`/{bucket}/`).
-- [ ] Virtual-hosted style routing configured via `--s3-domain` / `FBS_S3_DOMAIN` with intact `Host` signature verification.
-- [ ] Persist and return full object HTTP headers (`Content-Encoding`, `Content-Disposition`, `Content-Language`, `Expires`, per-object `Cache-Control`, `x-amz-meta-*`) and all six `response-*` query overrides.
-- [ ] Return stored checksums when `x-amz-checksum-mode: ENABLED`, complete `GetObjectAttributes` (checksums and parts), support `GetObject`/`HeadObject` by `?partNumber=`, and support idempotent `CompleteMultipartUpload` retry.
-- [ ] `ListBuckets` pagination (`max-buckets`, `continuation-token`, `prefix`), `ListObjectsV2` `fetch-owner`, `GetBucketLocation` XML compliance, `CopyObject` self-copy validation, `416 InvalidRange` on empty/out-of-range reads.
-- [ ] Presigned browser `POST /{bucket}` uploads with JSON policy validation.
-- [ ] Signature Version 2 (header and query presigned) with configurable disable switch.
-- [ ] Surface updates: `fbs-web` object metadata & checksum display/edit, `fbs-cli` multipart upload & metadata flags, docs and landing site updates.
+- [x] Streaming `aws-chunked` decoder: `STREAMING-UNSIGNED-PAYLOAD-TRAILER`, `STREAMING-AWS4-HMAC-SHA256-PAYLOAD`, `STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER`, `x-amz-decoded-content-length`, and trailing checksums (`CRC32`, `CRC32C`, `CRC64NVME`, `SHA1`, `SHA256`).
+- [x] Accept trailing slashes on all bucket routes (`/{bucket}/`).
+- [x] Virtual-hosted style routing configured via `--s3-domain` / `FBS_S3_DOMAIN` with intact `Host` signature verification.
+- [x] Persist and return full object HTTP headers (`Content-Encoding`, `Content-Disposition`, `Content-Language`, `Expires`, per-object `Cache-Control`, `x-amz-meta-*`) and all six `response-*` query overrides.
+- [x] Return stored checksums when `x-amz-checksum-mode: ENABLED`, complete `GetObjectAttributes` (checksums and parts), support `GetObject`/`HeadObject` by `?partNumber=`, and support idempotent `CompleteMultipartUpload` retry.
+- [x] `ListBuckets` pagination (`max-buckets`, `continuation-token`, `prefix`), `ListObjectsV2` `fetch-owner`, `GetBucketLocation` XML compliance, `CopyObject` self-copy validation, `416 InvalidRange` on empty/out-of-range reads.
+- [x] Presigned browser `POST /{bucket}` uploads with JSON policy validation.
+- [x] Signature Version 2 (header and query presigned) with configurable disable switch.
+- [x] Surface updates: `fbs-web` object metadata & checksum display, `fbs-cli` multipart upload & metadata flags, docs and landing site updates.
 
 ### Layer 4: Data Protection (`s3/data-protection`, target v0.6.0)
 

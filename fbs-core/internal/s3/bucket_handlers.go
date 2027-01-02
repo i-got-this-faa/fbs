@@ -52,6 +52,7 @@ type listBucketObject struct {
 	ETag         string `xml:"ETag"`
 	Size         int64  `xml:"Size"`
 	StorageClass string `xml:"StorageClass"`
+	Owner        *Owner `xml:"Owner,omitempty"`
 }
 
 type listCommonPrefix struct {
@@ -71,6 +72,7 @@ type listObjectsV2Params struct {
 	startAfter         string
 	responseStartAfter string
 	hasStartAfter      bool
+	fetchOwner         bool
 	encodingType       string
 	maxKeys            int
 }
@@ -91,7 +93,8 @@ func (h *ObjectHandlers) ListObjectsV2(w http.ResponseWriter, r *http.Request) {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
 		return
 	}
-	if !h.ensureBucketAction(w, r, bucketName, iam.ActionListBucket, "", params.prefix) {
+	bucket, ok := h.loadBucketForAction(w, r, bucketName, iam.ActionListBucket, "", params.prefix)
+	if !ok {
 		return
 	}
 
@@ -102,7 +105,12 @@ func (h *ObjectHandlers) ListObjectsV2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := buildListBucketResult(bucketName, params, entries, isTruncated)
+	var owner *Owner
+	if params.fetchOwner {
+		owner = h.resolveBucketOwner(r, bucket)
+	}
+
+	result := buildListBucketResult(bucketName, params, entries, isTruncated, owner)
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(http.StatusOK)
 	_ = xml.NewEncoder(w).Encode(result)
@@ -139,6 +147,8 @@ func parseListObjectsV2Params(r *http.Request) (listObjectsV2Params, error) {
 		startAfter = decodedToken
 	}
 
+	fetchOwner := strings.EqualFold(strings.TrimSpace(query.Get("fetch-owner")), "true")
+
 	return listObjectsV2Params{
 		prefix:             query.Get("prefix"),
 		delimiter:          query.Get("delimiter"),
@@ -146,6 +156,7 @@ func parseListObjectsV2Params(r *http.Request) (listObjectsV2Params, error) {
 		startAfter:         startAfter,
 		responseStartAfter: responseStartAfter,
 		hasStartAfter:      hasStartAfter,
+		fetchOwner:         fetchOwner,
 		encodingType:       encodingType,
 		maxKeys:            maxKeys,
 	}, nil
@@ -190,7 +201,7 @@ func (h *ObjectHandlers) listObjectsV2Entries(r *http.Request, bucketName string
 	return entries, isTruncated, nil
 }
 
-func buildListBucketResult(bucketName string, params listObjectsV2Params, entries []listEntry, isTruncated bool) listBucketResult {
+func buildListBucketResult(bucketName string, params listObjectsV2Params, entries []listEntry, isTruncated bool, owner *Owner) listBucketResult {
 	result := listBucketResult{
 		Xmlns:             "http://s3.amazonaws.com/doc/2006-03-01/",
 		Name:              bucketName,
@@ -225,11 +236,25 @@ func buildListBucketResult(bucketName string, params listObjectsV2Params, entrie
 			ETag:         quoteETag(entry.object.ETag),
 			Size:         entry.object.Size,
 			StorageClass: entry.object.EffectiveStorageClass(),
+			Owner:        owner,
 		})
 	}
 
 	result.KeyCount = len(result.Contents) + len(result.CommonPrefixes)
 	return result
+}
+
+func (h *ObjectHandlers) resolveBucketOwner(r *http.Request, bucket *metadata.Bucket) *Owner {
+	if bucket == nil {
+		return nil
+	}
+	owner := &Owner{ID: bucket.OwnerID, DisplayName: bucket.OwnerID}
+	if h.Users != nil && bucket.OwnerID != "" {
+		if user, err := h.Users.GetByID(r.Context(), bucket.OwnerID); err == nil && user != nil && user.DisplayName != "" {
+			owner.DisplayName = user.DisplayName
+		}
+	}
+	return owner
 }
 
 func encodeContinuationToken(key string) string {

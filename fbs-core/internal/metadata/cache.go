@@ -210,12 +210,15 @@ func estimateBucketSize(bucket *Bucket) int64 {
 }
 
 func estimateObjectSize(object *Object) int64 {
-	size := objectCacheOverhead + int64(len(object.ID)+len(object.BucketName)+len(object.Key)+len(object.ETag)+len(object.ContentType)+len(object.StoragePath)+len(object.StorageClass)+len(object.ChecksumCRC32)+len(object.ChecksumCRC32C)+len(object.ChecksumCRC64NVME)+len(object.ChecksumSHA1)+len(object.ChecksumSHA256))
+	size := objectCacheOverhead + int64(len(object.ID)+len(object.BucketName)+len(object.Key)+len(object.ETag)+len(object.ContentType)+len(object.ContentEncoding)+len(object.ContentDisposition)+len(object.ContentLanguage)+len(object.CacheControl)+len(object.Expires)+len(object.StoragePath)+len(object.StorageClass)+len(object.ChecksumCRC32)+len(object.ChecksumCRC32C)+len(object.ChecksumCRC64NVME)+len(object.ChecksumSHA1)+len(object.ChecksumSHA256))
 	if object.UserMetadata != nil {
 		size += 64 // map header and initial allocation
 	}
 	for key, value := range object.UserMetadata {
 		size += 64 + int64(len(key)+len(value)) // string headers and map slots
+	}
+	for _, part := range object.Parts {
+		size += 96 + int64(len(part.ETag)+len(part.ChecksumCRC32)+len(part.ChecksumCRC32C)+len(part.ChecksumCRC64NVME)+len(part.ChecksumSHA1)+len(part.ChecksumSHA256))
 	}
 	return size
 }
@@ -234,6 +237,9 @@ func cloneObject(object *Object) *Object {
 	}
 	copied := *object
 	copied.UserMetadata = maps.Clone(object.UserMetadata)
+	if len(object.Parts) > 0 {
+		copied.Parts = append([]ObjectPart(nil), object.Parts...)
+	}
 	return &copied
 }
 

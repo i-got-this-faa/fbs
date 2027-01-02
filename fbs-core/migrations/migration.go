@@ -337,6 +337,21 @@ BEGIN
 END;
 `,
 	},
+	{
+		version: 18,
+		name:    "add object HTTP headers and multipart part metadata",
+		run: func(tx *sql.Tx) error {
+			for _, col := range []string{"content_encoding", "content_disposition", "content_language", "cache_control", "expires"} {
+				if err := addColumnIfMissing(tx, "objects", col, "TEXT", "''"); err != nil {
+					return err
+				}
+				if err := addColumnIfMissing(tx, "multipart_uploads", col, "TEXT", "''"); err != nil {
+					return err
+				}
+			}
+			return addColumnIfMissing(tx, "objects", "parts_json", "TEXT", "")
+		},
+	},
 }
 
 // validSQLIdentifier matches simple SQLite identifiers: letter/digit/underscore,

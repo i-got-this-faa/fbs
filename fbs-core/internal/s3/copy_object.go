@@ -74,6 +74,13 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	directive := strings.ToUpper(strings.TrimSpace(r.Header.Get("x-amz-metadata-directive")))
+	if source.bucketName == destinationBucket && source.key == destinationKey &&
+		(directive == "" || directive == "COPY") && class == sourceObject.EffectiveStorageClass() {
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, "This copy request is illegal because it is trying to copy an object to itself without changing the object's metadata or storage class.")
+		return
+	}
+
 	sourceFile, err := h.openStoredObject(r.Context(), sourceObject)
 	if err != nil {
 		mapAuthenticatedStorageReadError(w, r, h, err, sourceObject)
@@ -96,32 +103,53 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 	now := h.now()
 
 	// Determine metadata: COPY inherits from source, REPLACE parses from request.
-	var userMeta map[string]string
-	directive := strings.ToUpper(strings.TrimSpace(r.Header.Get("x-amz-metadata-directive")))
+	var (
+		userMeta           map[string]string
+		contentEncoding    string
+		contentDisposition string
+		contentLanguage    string
+		cacheControl       string
+		expires            string
+	)
 	switch directive {
 	case "", "COPY":
 		userMeta = sourceObject.UserMetadata
+		contentEncoding = sourceObject.ContentEncoding
+		contentDisposition = sourceObject.ContentDisposition
+		contentLanguage = sourceObject.ContentLanguage
+		cacheControl = sourceObject.CacheControl
+		expires = sourceObject.Expires
 	case "REPLACE":
 		userMeta = parseMetadataHeaders(r)
+		contentEncoding = strings.TrimSpace(r.Header.Get("Content-Encoding"))
+		contentDisposition = strings.TrimSpace(r.Header.Get("Content-Disposition"))
+		contentLanguage = strings.TrimSpace(r.Header.Get("Content-Language"))
+		cacheControl = strings.TrimSpace(r.Header.Get("Cache-Control"))
+		expires = strings.TrimSpace(r.Header.Get("Expires"))
 	}
 
 	destinationObject := &metadata.Object{
-		ID:                h.newID(),
-		BucketName:        destinationBucket,
-		Key:               destinationKey,
-		Size:              size,
-		ETag:              sourceObject.ETag,
-		ContentType:       contentType,
-		StorageClass:      class,
-		ChecksumCRC32:     sourceObject.ChecksumCRC32,
-		ChecksumCRC32C:    sourceObject.ChecksumCRC32C,
-		ChecksumCRC64NVME: sourceObject.ChecksumCRC64NVME,
-		ChecksumSHA1:      sourceObject.ChecksumSHA1,
-		ChecksumSHA256:    sourceObject.ChecksumSHA256,
-		StoragePath:       storagePath,
-		CreatedAt:         now,
-		UpdatedAt:         now,
-		UserMetadata:      userMeta,
+		ID:                 h.newID(),
+		BucketName:         destinationBucket,
+		Key:                destinationKey,
+		Size:               size,
+		ETag:               sourceObject.ETag,
+		ContentType:        contentType,
+		ContentEncoding:    contentEncoding,
+		ContentDisposition: contentDisposition,
+		ContentLanguage:    contentLanguage,
+		CacheControl:       cacheControl,
+		Expires:            expires,
+		StorageClass:       class,
+		ChecksumCRC32:      sourceObject.ChecksumCRC32,
+		ChecksumCRC32C:     sourceObject.ChecksumCRC32C,
+		ChecksumCRC64NVME:  sourceObject.ChecksumCRC64NVME,
+		ChecksumSHA1:       sourceObject.ChecksumSHA1,
+		ChecksumSHA256:     sourceObject.ChecksumSHA256,
+		StoragePath:        storagePath,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		UserMetadata:       userMeta,
 	}
 	replacedPath, err := h.Objects.Replace(r.Context(), destinationObject, r.Header.Get("If-Match"), r.Header.Get("If-None-Match"))
 	if err != nil {

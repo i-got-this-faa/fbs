@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/i-got-this-faa/fbs/fbs-core/internal/archive"
 	"io"
 	"mime"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/archive"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/gdrive"
 	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
@@ -21,6 +21,15 @@ import (
 
 type driveObjectReader interface {
 	Open(context.Context, string, int64, string) (io.ReadSeekCloser, error)
+}
+
+type responseHeaderOverrides struct {
+	contentType        string
+	contentLanguage    string
+	expires            string
+	cacheControl       string
+	contentDisposition string
+	contentEncoding    string
 }
 
 func (h *ObjectHandlers) openCurrentObject(ctx context.Context, obj *metadata.Object) (io.ReadSeekCloser, error) {
@@ -46,6 +55,7 @@ func (h *ObjectHandlers) openCurrentObject(ctx context.Context, obj *metadata.Ob
 	}
 	return h.Storage.Open(ctx, obj.StoragePath)
 }
+
 func (h *ObjectHandlers) openStoredObject(ctx context.Context, obj *metadata.Object) (io.ReadSeekCloser, error) {
 	f, _, err := h.openStoredObjectWithMetadata(ctx, obj, false)
 	return f, err
@@ -93,10 +103,22 @@ func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Reques
 type storageReadErrorMapper func(http.ResponseWriter, *http.Request, *ObjectHandlers, error, *metadata.Object)
 
 func (h *ObjectHandlers) serveObject(w http.ResponseWriter, r *http.Request, obj *metadata.Object, cacheControl, responseContentDisposition string, mapReadError storageReadErrorMapper) {
+	h.serveObjectWithOverrides(w, r, obj, cacheControl, responseHeaderOverrides{contentDisposition: responseContentDisposition}, mapReadError)
+}
+
+func (h *ObjectHandlers) serveObjectWithOverrides(w http.ResponseWriter, r *http.Request, obj *metadata.Object, defaultCacheControl string, overrides responseHeaderOverrides, mapReadError storageReadErrorMapper) {
+	if rangeHeader := strings.TrimSpace(r.Header.Get("Range")); rangeHeader != "" {
+		if !isRangeSatisfiableForS3(rangeHeader, obj.Size) {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", obj.Size))
+			WriteS3Error(w, r, http.StatusRequestedRangeNotSatisfiable, codeInvalidRange, "The requested range is not valid.")
+			return
+		}
+	}
+
 	if h.archived(obj) {
 		h.setRestoreHeader(w, obj)
 		if r.Method == http.MethodHead {
-			setObjectHeaders(w, obj, cacheControl, responseContentDisposition)
+			setObjectHeadersWithOverrides(w, r, obj, defaultCacheControl, overrides)
 			if w.Header().Get("Content-Type") == "" {
 				w.Header().Set("Content-Type", "application/octet-stream")
 			}
@@ -106,7 +128,7 @@ func (h *ObjectHandlers) serveObject(w http.ResponseWriter, r *http.Request, obj
 	}
 	file, current, err := h.openStoredObjectWithMetadata(r.Context(), obj, r.Method == http.MethodHead)
 	if current != obj && r.Method == http.MethodHead && h.archived(current) {
-		h.serveObject(w, r, current, cacheControl, responseContentDisposition, mapReadError)
+		h.serveObjectWithOverrides(w, r, current, defaultCacheControl, overrides, mapReadError)
 		return
 	}
 	if current != obj {
@@ -126,30 +148,149 @@ func (h *ObjectHandlers) serveObject(w http.ResponseWriter, r *http.Request, obj
 		return
 	}
 
-	setObjectHeaders(w, obj, cacheControl, responseContentDisposition)
+	setObjectHeadersWithOverrides(w, r, obj, defaultCacheControl, overrides)
 	http.ServeContent(w, r, obj.Key, obj.UpdatedAt.UTC(), file)
 }
 
-func setObjectHeaders(w http.ResponseWriter, obj *metadata.Object, cacheControl, responseContentDisposition string) {
+func isRangeSatisfiableForS3(rangeHeader string, size int64) bool {
+	if !strings.HasPrefix(strings.ToLower(rangeHeader), "bytes=") {
+		return true
+	}
+	if size == 0 {
+		return false
+	}
+	spec := strings.TrimSpace(rangeHeader[len("bytes="):])
+	if spec == "" {
+		return false
+	}
+	for part := range strings.SplitSeq(spec, ",") {
+		part = strings.TrimSpace(part)
+		startStr, endStr, ok := strings.Cut(part, "-")
+		if !ok {
+			return false
+		}
+		startStr = strings.TrimSpace(startStr)
+		endStr = strings.TrimSpace(endStr)
+		if startStr == "" && endStr == "" {
+			return false
+		}
+		if startStr == "" {
+			// Suffix byte range: bytes=-N
+			suffix, err := strconv.ParseInt(endStr, 10, 64)
+			if err != nil || suffix <= 0 {
+				return false
+			}
+			continue
+		}
+		start, err := strconv.ParseInt(startStr, 10, 64)
+		if err != nil || start < 0 || start >= size {
+			return false
+		}
+		if endStr != "" {
+			end, err := strconv.ParseInt(endStr, 10, 64)
+			if err != nil || end < start {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func setObjectHeadersWithOverrides(w http.ResponseWriter, r *http.Request, obj *metadata.Object, defaultCacheControl string, overrides responseHeaderOverrides) {
 	w.Header().Set("ETag", quoteETag(obj.ETag))
 	if class := obj.EffectiveStorageClass(); class != metadata.StorageClassStandard {
 		w.Header().Set(storageClassHeader, class)
 	}
 	w.Header().Set("Content-Length", strconv.FormatInt(obj.Size, 10))
 	w.Header().Set("Last-Modified", obj.UpdatedAt.UTC().Format(http.TimeFormat))
-	if obj.ContentType != "" {
-		w.Header().Set("Content-Type", obj.ContentType)
+
+	contentType := obj.ContentType
+	if overrides.contentType != "" {
+		contentType = overrides.contentType
 	}
-	if responseContentDisposition != "" {
-		w.Header().Set("Content-Disposition", responseContentDisposition)
+	if contentType != "" {
+		w.Header().Set("Content-Type", contentType)
 	}
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	contentEncoding := obj.ContentEncoding
+	if overrides.contentEncoding != "" {
+		contentEncoding = overrides.contentEncoding
+	}
+	if contentEncoding != "" {
+		w.Header().Set("Content-Encoding", contentEncoding)
+	}
+
+	contentDisposition := obj.ContentDisposition
+	if overrides.contentDisposition != "" {
+		contentDisposition = overrides.contentDisposition
+	}
+	if contentDisposition != "" {
+		w.Header().Set("Content-Disposition", contentDisposition)
+	}
+
+	contentLanguage := obj.ContentLanguage
+	if overrides.contentLanguage != "" {
+		contentLanguage = overrides.contentLanguage
+	}
+	if contentLanguage != "" {
+		w.Header().Set("Content-Language", contentLanguage)
+	}
+
+	expires := obj.Expires
+	if overrides.expires != "" {
+		expires = overrides.expires
+	}
+	if expires != "" {
+		w.Header().Set("Expires", expires)
+	}
+
+	cacheControl := defaultCacheControl
+	if obj.CacheControl != "" {
+		cacheControl = obj.CacheControl
+	}
+	if overrides.cacheControl != "" {
+		cacheControl = overrides.cacheControl
+	}
 	if cacheControl != "" {
 		w.Header().Set("Cache-Control", cacheControl)
 	}
+
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if obj.IsMultipart && obj.PartsCount > 0 {
 		w.Header().Set("x-amz-mp-parts-count", strconv.Itoa(obj.PartsCount))
 	}
+
+	if r != nil && strings.EqualFold(strings.TrimSpace(r.Header.Get("x-amz-checksum-mode")), "ENABLED") {
+		hasChecksum := false
+		if obj.ChecksumCRC32 != "" {
+			w.Header().Set("x-amz-checksum-crc32", obj.ChecksumCRC32)
+			hasChecksum = true
+		}
+		if obj.ChecksumCRC32C != "" {
+			w.Header().Set("x-amz-checksum-crc32c", obj.ChecksumCRC32C)
+			hasChecksum = true
+		}
+		if obj.ChecksumCRC64NVME != "" {
+			w.Header().Set("x-amz-checksum-crc64nvme", obj.ChecksumCRC64NVME)
+			hasChecksum = true
+		}
+		if obj.ChecksumSHA1 != "" {
+			w.Header().Set("x-amz-checksum-sha1", obj.ChecksumSHA1)
+			hasChecksum = true
+		}
+		if obj.ChecksumSHA256 != "" {
+			w.Header().Set("x-amz-checksum-sha256", obj.ChecksumSHA256)
+			hasChecksum = true
+		}
+		if hasChecksum {
+			if obj.IsMultipart {
+				w.Header().Set("x-amz-checksum-type", "COMPOSITE")
+			} else {
+				w.Header().Set("x-amz-checksum-type", "FULL_OBJECT")
+			}
+		}
+	}
+
 	for key, val := range obj.UserMetadata {
 		// Use direct map write to preserve lowercase x-amz-meta-* header name.
 		// Go's Header.Set() would canonicalize "x-amz-meta-foo" to "X-Amz-Meta-Foo",
@@ -173,14 +314,44 @@ func parseResponseContentDisposition(values []string, present bool) (string, boo
 	return values[0], true
 }
 
-func requestedResponseContentDisposition(w http.ResponseWriter, r *http.Request) (string, bool) {
-	values, present := r.URL.Query()[responseContentDispositionQuery]
-	disposition, ok := parseResponseContentDisposition(values, present)
+func requestedResponseOverrides(w http.ResponseWriter, r *http.Request) (responseHeaderOverrides, bool) {
+	q := r.URL.Query()
+	dispositionValues, hasDisposition := q[responseContentDispositionQuery]
+	disposition, ok := parseResponseContentDisposition(dispositionValues, hasDisposition)
 	if !ok {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, messageInvalidArgument)
-		return "", false
+		return responseHeaderOverrides{}, false
 	}
-	return disposition, true
+
+	checkHeaderSafe := func(name string) (string, bool) {
+		vals, present := q[name]
+		if !present {
+			return "", true
+		}
+		if len(vals) != 1 || strings.ContainsAny(vals[0], "\r\n") {
+			return "", false
+		}
+		return vals[0], true
+	}
+
+	ct, ok1 := checkHeaderSafe("response-content-type")
+	cl, ok2 := checkHeaderSafe("response-content-language")
+	exp, ok3 := checkHeaderSafe("response-expires")
+	cc, ok4 := checkHeaderSafe("response-cache-control")
+	ce, ok5 := checkHeaderSafe("response-content-encoding")
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, messageInvalidArgument)
+		return responseHeaderOverrides{}, false
+	}
+
+	return responseHeaderOverrides{
+		contentType:        ct,
+		contentLanguage:    cl,
+		expires:            exp,
+		cacheControl:       cc,
+		contentDisposition: disposition,
+		contentEncoding:    ce,
+	}, true
 }
 
 func mapAuthenticatedStorageReadError(w http.ResponseWriter, r *http.Request, h *ObjectHandlers, err error, obj *metadata.Object) {

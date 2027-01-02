@@ -49,16 +49,21 @@ func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Re
 	}
 
 	upload := &metadata.MultipartUpload{
-		ID:                h.newID(),
-		BucketName:        bucketName,
-		Key:               key,
-		ContentType:       contentType,
-		StorageClass:      class,
-		StorageTarget:     target,
-		ChecksumAlgorithm: checksumAlgo,
-		Status:            metadata.MultipartUploadStatusActive,
-		CreatedAt:         h.now(),
-		UserMetadata:      parseMetadataHeaders(r),
+		ID:                 h.newID(),
+		BucketName:         bucketName,
+		Key:                key,
+		ContentType:        contentType,
+		ContentEncoding:    strings.TrimSpace(r.Header.Get("Content-Encoding")),
+		ContentDisposition: strings.TrimSpace(r.Header.Get("Content-Disposition")),
+		ContentLanguage:    strings.TrimSpace(r.Header.Get("Content-Language")),
+		CacheControl:       strings.TrimSpace(r.Header.Get("Cache-Control")),
+		Expires:            strings.TrimSpace(r.Header.Get("Expires")),
+		StorageClass:       class,
+		StorageTarget:      target,
+		ChecksumAlgorithm:  checksumAlgo,
+		Status:             metadata.MultipartUploadStatusActive,
+		CreatedAt:          h.now(),
+		UserMetadata:       parseMetadataHeaders(r),
 	}
 	if err := h.MultipartUploads.Create(r.Context(), upload); err != nil {
 		h.logError("create multipart upload", err, bucketName, key, "")

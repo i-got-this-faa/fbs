@@ -1,12 +1,12 @@
 # S3 API
 
-The S3-compatible API is rooted at `/`. Protected S3 routes accept Bearer tokens or AWS SigV4 credentials.
-
-The implemented region is `us-east-1`.
+The S3-compatible API is rooted at `/`. Protected S3 routes accept Bearer tokens, AWS SigV4 credentials, or AWS SigV2 credentials (unless `--disable-sigv2` is set). Both path-style addressing (`/{bucket}/{key}` and `/{bucket}/`) and virtual-hosted style addressing (`{bucket}.{s3-domain}/{key}`, configured via `--s3-domain` / `FBS_S3_DOMAIN`) are supported.
 
 SigV4 payload digests are checked against the consumed body before control
 requests mutate metadata or upload streams are published. This includes a digest
-in the authenticated `X-Amz-Content-SHA256` query parameter on presigned uploads.
+in the authenticated `X-Amz-Content-SHA256` query parameter on presigned uploads
+and streaming `aws-chunked` uploads (`STREAMING-UNSIGNED-PAYLOAD-TRAILER`,
+`STREAMING-AWS4-HMAC-SHA256-PAYLOAD`, and `STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER`).
 Header and authenticated query digests must both match when both are supplied.
 `UNSIGNED-PAYLOAD` remains supported; it intentionally does not bind the body to a
 digest. Object and multipart-part uploads are hashed while streaming.
@@ -20,12 +20,13 @@ After authentication, each data-plane operation is authorized through a fixed ac
 
 | Operation | Request | Notes |
 | --- | --- | --- |
-| List buckets | `GET /` | Admins see all buckets. Members see owned buckets plus any bucket with an active grant. |
-| Create bucket | `PUT /{bucket}` | Empty body or `CreateBucketConfiguration` with empty or `us-east-1` location. Any authenticated user may create; becomes owner. |
-| Head bucket | `HEAD /{bucket}` | Requires `s3:ListBucket` (or owner/admin). |
+| List buckets | `GET /` | Admins see all buckets. Members see owned buckets plus any bucket with an active grant. Supports `max-buckets`, `continuation-token`, and `prefix`. |
+| Create bucket | `PUT /{bucket}` or `PUT /{bucket}/` | Empty body or `CreateBucketConfiguration` with empty or `us-east-1` location. Any authenticated user may create; becomes owner. |
+| Head bucket | `HEAD /{bucket}` or `HEAD /{bucket}/` | Requires `s3:ListBucket` (or owner/admin). |
 | Get bucket location | `GET /{bucket}?location` | Requires `s3:ListBucket` (or owner/admin). |
 | List objects v1 | `GET /{bucket}` or `GET /{bucket}?list-type=1` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `marker`, `max-keys`, `encoding-type=url`. |
-| List objects v2 | `GET /{bucket}?list-type=2` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `start-after`, `continuation-token`, `max-keys`, `encoding-type=url`. |
+| List objects v2 | `GET /{bucket}?list-type=2` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `start-after`, `continuation-token`, `max-keys`, `encoding-type=url`, `fetch-owner=true`. |
+| Presigned POST upload | `POST /{bucket}` (`multipart/form-data`) | Browser form uploads with SigV4 or SigV2 base64 JSON policy, `${filename}` substitution, and `200`/`201`/`204`/`303` responses. |
 | List object versions | `GET /{bucket}?versions` | Compatibility stub. Returns current objects with `VersionId: "null"` and `IsLatest: true` (versioning is not supported; `delimiter` returns `501`). |
 | List multipart uploads | `GET /{bucket}?uploads` | Requires `s3:ListBucket`; lists active multipart uploads (`prefix`, `key-marker`, `upload-id-marker`, `max-uploads`). |
 | Get bucket lifecycle | `GET /{bucket}?lifecycle` | Owner or admin only. Returns the bucket lifecycle rule. |
@@ -38,10 +39,10 @@ After authentication, each data-plane operation is authorized through a fixed ac
 
 | Operation | Request | Notes |
 | --- | --- | --- |
-| Put object | `PUT /{bucket}/{key}` | Stores object, computes MD5 ETag, validates checksums when present. |
-| Get object | `GET /{bucket}/{key}` | Uses `http.ServeContent`; supports range and conditional behavior. `response-content-disposition` sets the `Content-Disposition` response header. |
-| Head object | `HEAD /{bucket}/{key}` | Same metadata headers as GET without body, including response overrides. |
-| Get object attributes | `GET /{bucket}/{key}?attributes` | Returns requested object attributes as XML. |
+| Put object | `PUT /{bucket}/{key}` | Stores object, computes MD5 ETag, decodes `aws-chunked` streams and trailers, persists HTTP metadata headers (`Content-Type`, `Content-Encoding`, `Content-Disposition`, `Content-Language`, `Cache-Control`, `Expires`, `x-amz-meta-*`), and validates checksums when present. |
+| Get object | `GET /{bucket}/{key}` | Supports `Range` (with S3 XML `416 InvalidRange`), `?partNumber=N` on multipart objects, `x-amz-checksum-mode: ENABLED`, conditional headers, and all six `response-*` query overrides. |
+| Head object | `HEAD /{bucket}/{key}` | Same metadata headers as GET without body, including `partNumber`, `x-amz-checksum-mode: ENABLED`, and response overrides. |
+| Get object attributes | `GET /{bucket}/{key}?attributes` | Returns requested object attributes (`ETag`, `Checksum`, `ObjectParts`, `StorageClass`, `ObjectSize`) as XML, including paginated part lists. |
 | Restore object | `POST /{bucket}/{key}?restore` | Requires `s3:RestoreObject` (or owner/admin). Restores a `GLACIER` archived object. See [Archive Restores](./archive-restores.md). |
 | Delete object | `DELETE /{bucket}/{key}` | Idempotent success for missing objects. Honors `If-Match` conditional deletes (`412 PreconditionFailed` on mismatch, `404 NoSuchKey` if absent). |
 | Copy object | `PUT /{bucket}/{key}` with `x-amz-copy-source` | Supports copy and content-type replacement via `x-amz-metadata-directive`. |

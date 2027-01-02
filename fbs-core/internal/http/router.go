@@ -27,8 +27,23 @@ func NewRouter(cfg config.Config, logger *slog.Logger, registerExtras func(chi.R
 	router.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   cfg.CORSAllowedOrigins,
 		AllowedMethods:   []string{stdhttp.MethodGet, stdhttp.MethodHead, stdhttp.MethodPost, stdhttp.MethodPatch, stdhttp.MethodPut, stdhttp.MethodDelete, stdhttp.MethodOptions},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "Content-Length", "Origin", "X-Amz-Content-Sha256", "X-Amz-Copy-Source", "X-Amz-Date", "X-Amz-Metadata-Directive", "X-Amz-Security-Token", "X-Requested-With"},
-		ExposedHeaders:   []string{"ETag", "x-amz-bucket-region", "Content-Disposition", "Retry-After"},
+		AllowedHeaders: []string{
+			"Accept", "Authorization", "Cache-Control", "Content-Disposition",
+			"Content-Encoding", "Content-Language", "Content-Length", "Content-MD5",
+			"Content-Type", "Expires", "If-Match", "If-None-Match", "Origin",
+			"X-Amz-Checksum-Algorithm", "X-Amz-Checksum-CRC32", "X-Amz-Checksum-CRC32C",
+			"X-Amz-Checksum-CRC64NVME", "X-Amz-Checksum-Mode", "X-Amz-Checksum-SHA1",
+			"X-Amz-Checksum-SHA256", "X-Amz-Content-Sha256", "X-Amz-Copy-Source",
+			"X-Amz-Date", "X-Amz-Metadata-Directive", "X-Amz-Security-Token",
+			"X-Amz-Storage-Class", "X-Requested-With",
+		},
+		ExposedHeaders: []string{
+			"ETag", "x-amz-bucket-region", "Content-Disposition", "Content-Encoding",
+			"Content-Language", "Cache-Control", "Expires", "Retry-After",
+			"x-amz-storage-class", "x-amz-mp-parts-count", "x-amz-checksum-type",
+			"x-amz-checksum-crc32", "x-amz-checksum-crc32c", "x-amz-checksum-crc64nvme",
+			"x-amz-checksum-sha1", "x-amz-checksum-sha256",
+		},
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))

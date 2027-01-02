@@ -70,13 +70,44 @@ func (h *ObjectHandlers) UploadPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	storagePath, size, err := store.WritePart(r.Context(), uploadID, partNumber, pipeline.Reader(r.Body))
+	var bodyReader io.Reader = r.Body
+	var chunked *awsChunkedReader
+	if isAWSChunkedRequest(r) {
+		chunked, err = newAWSChunkedReader(r)
+		if err != nil {
+			if errors.Is(err, errChunkSignatureFailed) {
+				WriteS3Error(w, r, http.StatusForbidden, codeSignatureDoesNotMatch, "The request signature we calculated does not match the signature you provided.")
+				return
+			}
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
+			return
+		}
+		bodyReader = chunked
+	}
+
+	storagePath, size, err := store.WritePart(r.Context(), uploadID, partNumber, pipeline.Reader(bodyReader))
 	if err != nil {
+		if errors.Is(err, errChunkSignatureFailed) {
+			WriteS3Error(w, r, http.StatusForbidden, codeSignatureDoesNotMatch, "The request signature we calculated does not match the signature you provided.")
+			return
+		}
+		if errors.Is(err, errInvalidChunkedStream) {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
+			return
+		}
 		h.writeStorageMutationError(w, r, err, bucketName, key, "")
 		return
 	}
-	if err := pipeline.Validate(); err != nil {
+	var trailers http.Header
+	if chunked != nil {
+		trailers = chunked.Trailers()
+	}
+	if err := pipeline.ValidateWithTrailers(trailers); err != nil {
 		h.deleteStoredFile(storagePath, "discard part file with bad digest", bucketName, key)
+		if errors.Is(err, errInvalidDigest) {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidDigest, messageInvalidDigest)
+			return
+		}
 		WriteS3Error(w, r, http.StatusBadRequest, codeBadDigest, messageBadDigest)
 		return
 	}

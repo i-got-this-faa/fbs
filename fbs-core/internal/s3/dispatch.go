@@ -124,6 +124,8 @@ func (h *ObjectHandlers) DispatchBucketPost(w http.ResponseWriter, r *http.Reque
 	case query.Has("delete"):
 		// AWS DeleteObjects: POST /{bucket}?delete
 		h.DeleteObjects(w, r)
+	case IsBrowserPostUpload(r):
+		h.PostObject(w, r)
 	case hasUnsupportedBucketSubresource(query) ||
 		query.Has("uploads") || query.Has("uploadId") || query.Has("lifecycle") ||
 		query.Has("versions") || query.Has("location"):

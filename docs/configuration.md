@@ -30,6 +30,8 @@ Configuration is loaded from environment variables and then overridden by comman
 | `FBS_DATA_DIR` | `--data-dir` | Object data root directory. |
 | `FBS_DEV` | `--dev` | Enables local-only auth bypass. |
 | `FBS_ALLOW_ORPHAN_QUARANTINE` | `--allow-orphan-quarantine` | Allows startup reconciliation to quarantine a large share of orphaned backing files instead of refusing to start. |
+| `FBS_S3_DOMAIN` | `--s3-domain` | Comma-separated base domains for virtual-hosted S3 addressing (for example `fbs.example.com`). |
+| `FBS_DISABLE_SIGV2` | `--disable-sigv2` | Disables AWS Signature Version 2 authentication when SigV4 and Bearer only are desired. |
 | `FBS_PUBLIC_BASE_URL` | `--public-base-url` | External base URL used in setup responses and signed public URLs. |
 | `FBS_METADATA_CACHE_SIZE` | `--metadata-cache-size` | Metadata cache byte budget. Set `0` to disable repository cache wrappers. |
 | `FBS_S3_CACHE_CONTROL` | `--s3-cache-control` | `Cache-Control` header for authenticated S3 reads. |
