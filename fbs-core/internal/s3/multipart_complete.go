@@ -43,7 +43,10 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 			if payload, readErr := httpapi.ReadBody(w, r, 2<<20); readErr == nil {
 				if decodeErr := decodeXMLRequest(payload, &req); decodeErr == nil {
 					if requested, normErr := normalizeCompletedParts(req.Parts); normErr == nil {
-						if cached, found := h.lookupCompletedUpload(uploadID, bucketName, key, completedPartsFingerprint(requested)); found {
+						if cached, cachedVersionID, found := h.lookupCompletedUpload(uploadID, bucketName, key, completedPartsFingerprint(requested)); found {
+							if cachedVersionID != "" {
+								w.Header().Set("x-amz-version-id", cachedVersionID)
+							}
 							w.Header().Set("Content-Type", "application/xml")
 							w.WriteHeader(http.StatusOK)
 							_ = xml.NewEncoder(w).Encode(cached)
@@ -145,7 +148,12 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 		ChecksumSHA256:    obj.ChecksumSHA256,
 		Xmlns:             "http://s3.amazonaws.com/doc/2006-03-01/",
 	}
-	h.recordCompletedUpload(uploadID, bucketName, key, partsKey, result)
+	var respVersionID string
+	if bucket, bErr := h.Buckets.GetByName(r.Context(), bucketName); bErr == nil && bucket != nil && bucket.VersioningStatus != "" {
+		respVersionID = obj.EffectiveVersionID()
+		w.Header().Set("x-amz-version-id", respVersionID)
+	}
+	h.recordCompletedUpload(uploadID, bucketName, key, partsKey, respVersionID, result)
 
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(http.StatusOK)
@@ -222,6 +230,10 @@ func (h *ObjectHandlers) assembleUpload(w http.ResponseWriter, r *http.Request, 
 		PartsCount:         len(parts),
 		Parts:              objParts,
 		UserMetadata:       upload.UserMetadata,
+		Tags:               upload.Tags,
+		RetentionMode:      upload.RetentionMode,
+		RetainUntilDate:    upload.RetainUntilDate,
+		LegalHoldStatus:    upload.LegalHoldStatus,
 		ChecksumCRC32:      compositeChecksum(parts, "CRC32"),
 		ChecksumCRC32C:     compositeChecksum(parts, "CRC32C"),
 		ChecksumCRC64NVME:  compositeChecksum(parts, "CRC64NVME"),

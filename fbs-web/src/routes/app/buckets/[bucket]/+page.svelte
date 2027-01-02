@@ -8,6 +8,7 @@
 	import ObjectMetadataModal from '$lib/components/ObjectMetadataModal.svelte';
 	import ShareObjectModal from '$lib/components/ShareObjectModal.svelte';
 	import BucketShareLinks from '$lib/components/BucketShareLinks.svelte';
+	import BucketSettings from '$lib/components/BucketSettings.svelte';
 	import BucketTabs from '$lib/components/BucketTabs.svelte';
 	import BucketGrants from '$lib/components/BucketGrants.svelte';
 	import { getBucketsContext } from '$lib/stores/buckets.svelte';
@@ -39,7 +40,9 @@
 			? 'permissions'
 			: page.url.searchParams.get('tab') === 'share-links'
 				? 'share-links'
-				: 'objects'
+				: page.url.searchParams.get('tab') === 'settings'
+					? 'settings'
+					: 'objects'
 	);
 	let showCreateModal = $state(false);
 	let deleteBucketOpen = $state(false);
@@ -381,6 +384,8 @@
 		</div>
 	{:else if activeTab === 'share-links'}
 		{#key bucketName}<BucketShareLinks {bucketName} />{/key}
+	{:else if activeTab === 'settings'}
+		{#key bucketName}<BucketSettings {bucketName} />{/key}
 	{/if}
 </div>
 

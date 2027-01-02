@@ -1,10 +1,14 @@
 import type {
 	BucketLocation,
+	BucketObjectLockConfig,
+	BucketVersioningStatus,
 	CopyObjectResult,
 	DeleteObjectsResult,
 	ObjectListing,
 	ObjectListingV1,
+	ObjectVersionItem,
 	S3BucketList,
+	S3Tag,
 	StorageObject
 } from '$lib/types/api';
 
@@ -158,6 +162,89 @@ export function buildCompleteMultipartUploadXml(
 		)
 		.join('');
 	return `<CompleteMultipartUpload>${partXml}</CompleteMultipartUpload>`;
+}
+
+export function parseBucketVersioning(xml: string): BucketVersioningStatus {
+	const doc = parseXml(xml);
+	const status = getTextContent(doc, 'Status')?.trim() ?? '';
+	if (status === 'Enabled' || status === 'Suspended') return status;
+	return '';
+}
+
+export function buildBucketVersioningXml(status: 'Enabled' | 'Suspended'): string {
+	return `<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>${status}</Status></VersioningConfiguration>`;
+}
+
+export function parseTagging(xml: string): S3Tag[] {
+	const doc = parseXml(xml);
+	return Array.from(doc.querySelectorAll('Tag')).map((node) => ({
+		key: getTextContent(node, 'Key') ?? '',
+		value: getTextContent(node, 'Value') ?? ''
+	}));
+}
+
+export function buildTaggingXml(tags: S3Tag[]): string {
+	const body = tags
+		.map((t) => `<Tag><Key>${escapeXml(t.key)}</Key><Value>${escapeXml(t.value)}</Value></Tag>`)
+		.join('');
+	return `<Tagging xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><TagSet>${body}</TagSet></Tagging>`;
+}
+
+export function parseObjectLockConfig(xml: string): BucketObjectLockConfig {
+	const doc = parseXml(xml);
+	const enabled = getTextContent(doc, 'ObjectLockEnabled') === 'Enabled';
+	const modeRaw = getTextContent(doc, 'DefaultRetention > Mode');
+	const daysRaw = getTextContent(doc, 'DefaultRetention > Days');
+	const yearsRaw = getTextContent(doc, 'DefaultRetention > Years');
+	const defaultMode = modeRaw === 'GOVERNANCE' || modeRaw === 'COMPLIANCE' ? modeRaw : undefined;
+	return {
+		enabled,
+		defaultMode,
+		defaultDays: daysRaw ? Number(daysRaw) : undefined,
+		defaultYears: yearsRaw ? Number(yearsRaw) : undefined
+	};
+}
+
+export function buildObjectLockConfigXml(config: BucketObjectLockConfig): string {
+	let ruleXml = '';
+	if (config.defaultMode && (config.defaultDays || config.defaultYears)) {
+		const periodXml = config.defaultDays
+			? `<Days>${config.defaultDays}</Days>`
+			: `<Years>${config.defaultYears}</Years>`;
+		ruleXml = `<Rule><DefaultRetention><Mode>${config.defaultMode}</Mode>${periodXml}</DefaultRetention></Rule>`;
+	}
+	return `<ObjectLockConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ObjectLockEnabled>Enabled</ObjectLockEnabled>${ruleXml}</ObjectLockConfiguration>`;
+}
+
+export function parseListObjectVersions(xml: string): ObjectVersionItem[] {
+	const doc = parseXml(xml);
+	const items: ObjectVersionItem[] = [];
+	for (const el of doc.querySelectorAll('Version')) {
+		items.push({
+			key: getTextContent(el, 'Key') ?? '',
+			versionId: getTextContent(el, 'VersionId') ?? 'null',
+			isLatest: getTextContent(el, 'IsLatest') === 'true',
+			isDeleteMarker: false,
+			lastModified: getTextContent(el, 'LastModified') ?? '',
+			etag: normalizeEtag(getTextContent(el, 'ETag') ?? ''),
+			size: parseInt(getTextContent(el, 'Size') ?? '0', 10),
+			storageClass: getTextContent(el, 'StorageClass') ?? 'STANDARD'
+		});
+	}
+	for (const el of doc.querySelectorAll('DeleteMarker')) {
+		items.push({
+			key: getTextContent(el, 'Key') ?? '',
+			versionId: getTextContent(el, 'VersionId') ?? 'null',
+			isLatest: getTextContent(el, 'IsLatest') === 'true',
+			isDeleteMarker: true,
+			lastModified: getTextContent(el, 'LastModified') ?? ''
+		});
+	}
+	return items;
+}
+
+export function buildLegalHoldXml(status: 'ON' | 'OFF'): string {
+	return `<LegalHold xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>${status}</Status></LegalHold>`;
 }
 
 function parseXml(xml: string): Document {

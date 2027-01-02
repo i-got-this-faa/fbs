@@ -27,6 +27,15 @@ export async function sha256Hex(input: string): Promise<string> {
 	return sha256HexPure(data);
 }
 
+export async function sha256Base64(input: string): Promise<string> {
+	const hex = await sha256Hex(input);
+	let binary = '';
+	for (let i = 0; i < hex.length; i += 2) {
+		binary += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
+	}
+	return btoa(binary);
+}
+
 /** Pure-JS SHA-256 fallback for non-secure HTTP contexts (e.g. LAN console on :9001). */
 export function sha256HexPure(data: Uint8Array): string {
 	const k = [

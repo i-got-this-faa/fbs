@@ -83,11 +83,11 @@ These AWS-specific cloud services return clean `501 NotImplemented` errors:
 
 ### Layer 4: Data Protection (`s3/data-protection`, target v0.6.0)
 
-- [ ] Bucket versioning (`?versioning`), version IDs, delete markers, `DeleteObject?versionId=`, `DeleteObjects` with `VersionId`, and real `ListObjectVersions` with delimiter and pagination.
-- [ ] Object and bucket tagging (`?tagging`, `x-amz-tagging`, `x-amz-tagging-directive`, `x-amz-tagging-count`, AWS limits and validation).
-- [ ] Full bucket lifecycle (`?lifecycle`): multiple rules, `Filter` (prefix, tag, size, `And`), `Expiration`, `NoncurrentVersionExpiration`, `NoncurrentVersionTransition`, `AbortIncompleteMultipartUpload`, preserving existing `STANDARD_IA` and `GLACIER` transitions.
-- [ ] S3 Object Lock (`x-amz-bucket-object-lock-enabled`, `?object-lock`, `?retention`, `?legal-hold`, `GOVERNANCE`/`COMPLIANCE`, `x-amz-bypass-governance-retention`, automatic versioning).
-- [ ] Surface updates: `fbs-web` object versions view, object tags editor, bucket settings for versioning/lifecycle/tags/lock; `fbs-cli` version and tag flags; docs and landing updates.
+- [x] Bucket versioning (`?versioning`), version IDs, delete markers, `DeleteObject?versionId=`, `DeleteObjects` with `VersionId`, and real `ListObjectVersions` with delimiter and pagination.
+- [x] Object and bucket tagging (`?tagging`, `x-amz-tagging`, `x-amz-tagging-directive`, `x-amz-tagging-count`, AWS limits and validation).
+- [x] Full bucket lifecycle (`?lifecycle`): multiple rules, `Filter` (prefix, tag, size, `And`), `Expiration`, `NoncurrentVersionExpiration`, `NoncurrentVersionTransition`, `AbortIncompleteMultipartUpload`, preserving existing `STANDARD_IA` and `GLACIER` transitions.
+- [x] S3 Object Lock (`x-amz-bucket-object-lock-enabled`, `?object-lock`, `?retention`, `?legal-hold`, `GOVERNANCE`/`COMPLIANCE`, `x-amz-bypass-governance-retention`, automatic versioning).
+- [x] Surface updates: `fbs-web` object versions view, object tags editor, bucket settings for versioning/lifecycle/tags/lock; `fbs-cli` tag flag; docs and landing updates.
 
 ### Layer 5: Access Control and Per-Bucket CORS (`s3/access-and-cors`, target v0.7.0)
 

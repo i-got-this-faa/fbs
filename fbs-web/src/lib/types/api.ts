@@ -275,9 +275,39 @@ export interface ObjectMetadata {
 	cacheControl?: string;
 	expires?: string;
 	storageClass?: string;
+	versionId?: string;
+	taggingCount?: number;
+	objectLockMode?: 'GOVERNANCE' | 'COMPLIANCE';
+	objectLockRetainUntilDate?: string;
+	objectLockLegalHold?: 'ON' | 'OFF';
 	checksums?: ObjectChecksums;
 	userMetadata?: Record<string, string>;
 	lastModified: string;
+}
+
+export type BucketVersioningStatus = '' | 'Enabled' | 'Suspended';
+
+export interface S3Tag {
+	key: string;
+	value: string;
+}
+
+export interface BucketObjectLockConfig {
+	enabled: boolean;
+	defaultMode?: 'GOVERNANCE' | 'COMPLIANCE';
+	defaultDays?: number;
+	defaultYears?: number;
+}
+
+export interface ObjectVersionItem {
+	key: string;
+	versionId: string;
+	isLatest: boolean;
+	isDeleteMarker: boolean;
+	lastModified: string;
+	etag?: string;
+	size?: number;
+	storageClass?: string;
 }
 
 // ── Resource Grants (mini-IAM) ──────────────────────────────────────────────
@@ -380,4 +410,25 @@ export interface FbsClient {
 	deleteBucketGrant(bucket: string, id: string): Promise<void>;
 	listMyGrants(): Promise<BucketGrant[]>;
 	transferBucketOwnership(bucket: string, newOwnerUserId: string): Promise<Bucket>;
+	// Data protection (versioning, tagging, object lock, lifecycle)
+	getBucketVersioning(bucket: string): Promise<BucketVersioningStatus>;
+	putBucketVersioning(bucket: string, status: 'Enabled' | 'Suspended'): Promise<void>;
+	getBucketTagging(bucket: string): Promise<S3Tag[]>;
+	putBucketTagging(bucket: string, tags: S3Tag[]): Promise<void>;
+	deleteBucketTagging(bucket: string): Promise<void>;
+	getBucketObjectLock(bucket: string): Promise<BucketObjectLockConfig>;
+	putBucketObjectLock(bucket: string, config: BucketObjectLockConfig): Promise<void>;
+	getBucketLifecycleXml(bucket: string): Promise<string | null>;
+	putBucketLifecycleXml(bucket: string, xml: string): Promise<void>;
+	deleteBucketLifecycle(bucket: string): Promise<void>;
+	listObjectVersions(bucket: string, prefix?: string): Promise<ObjectVersionItem[]>;
+	getObjectTagging(bucket: string, key: string, versionId?: string): Promise<S3Tag[]>;
+	putObjectTagging(bucket: string, key: string, tags: S3Tag[], versionId?: string): Promise<void>;
+	deleteObjectTagging(bucket: string, key: string, versionId?: string): Promise<void>;
+	putObjectLegalHold(
+		bucket: string,
+		key: string,
+		status: 'ON' | 'OFF',
+		versionId?: string
+	): Promise<void>;
 }

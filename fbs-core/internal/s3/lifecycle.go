@@ -28,16 +28,12 @@ func (h *ObjectHandlers) bucketLifecycle(w http.ResponseWriter, r *http.Request)
 	var err error
 	switch r.Method {
 	case http.MethodPut:
-		if !h.OnlineTransitions && h.StageArchive == nil {
-			WriteS3Error(w, r, 400, codeInvalidRequest, "Configure distinct STANDARD and STANDARD_IA storage targets before setting a transition.")
-			return
-		}
 		if v := r.Header.Get("x-amz-transition-default-minimum-object-size"); v != "" && v != "all_storage_classes_128K" {
 			h.NotImplemented(w, r)
 			return
 		}
 		var raw []byte
-		raw, err = httpapi.ReadBody(w, r, 64<<10)
+		raw, err = httpapi.ReadBody(w, r, 256<<10)
 		if err != nil {
 			WriteS3Error(w, r, 400, codeInvalidRequest, messageInvalidRequest)
 			return
@@ -56,7 +52,7 @@ func (h *ObjectHandlers) bucketLifecycle(w http.ResponseWriter, r *http.Request)
 			WriteS3Error(w, r, 400, codeBadDigest, messageBadDigest)
 			return
 		}
-		rule, e := lifecycle.Parse(raw)
+		cfg, e := lifecycle.ParseConfiguration(raw)
 		if e != nil {
 			if errors.Is(e, lifecycle.ErrUnsupported) {
 				WriteS3Error(w, r, 400, codeInvalidRequest, e.Error())
@@ -65,9 +61,19 @@ func (h *ObjectHandlers) bucketLifecycle(w http.ResponseWriter, r *http.Request)
 			}
 			return
 		}
-		if !h.transitionAvailable(rule.Class) {
-			WriteS3Error(w, r, 400, codeInvalidRequest, "The requested storage transition target is not configured.")
-			return
+		for _, rule := range cfg.Rules {
+			for _, tr := range rule.Transitions {
+				if !h.transitionAvailable(tr.StorageClass) {
+					WriteS3Error(w, r, 400, codeInvalidRequest, "The requested storage transition target is not configured.")
+					return
+				}
+			}
+			for _, ntr := range rule.NoncurrentVersionTransitions {
+				if !h.transitionAvailable(ntr.StorageClass) {
+					WriteS3Error(w, r, 400, codeInvalidRequest, "The requested storage transition target is not configured.")
+					return
+				}
+			}
 		}
 		err = h.Lifecycle.Put(r.Context(), authorized, raw)
 	case http.MethodGet:

@@ -206,16 +206,23 @@ func objectKey(bucketName, key string) cacheKey {
 }
 
 func estimateBucketSize(bucket *Bucket) int64 {
-	return bucketCacheOverhead + int64(len(bucket.Name)+len(bucket.OwnerID))
+	size := bucketCacheOverhead + int64(len(bucket.Name)+len(bucket.OwnerID)+len(bucket.VersioningStatus)+len(bucket.ObjectLockDefaultMode))
+	for k, v := range bucket.Tags {
+		size += 64 + int64(len(k)+len(v))
+	}
+	return size
 }
 
 func estimateObjectSize(object *Object) int64 {
-	size := objectCacheOverhead + int64(len(object.ID)+len(object.BucketName)+len(object.Key)+len(object.ETag)+len(object.ContentType)+len(object.ContentEncoding)+len(object.ContentDisposition)+len(object.ContentLanguage)+len(object.CacheControl)+len(object.Expires)+len(object.StoragePath)+len(object.StorageClass)+len(object.ChecksumCRC32)+len(object.ChecksumCRC32C)+len(object.ChecksumCRC64NVME)+len(object.ChecksumSHA1)+len(object.ChecksumSHA256))
+	size := objectCacheOverhead + int64(len(object.ID)+len(object.BucketName)+len(object.Key)+len(object.VersionID)+len(object.ETag)+len(object.ContentType)+len(object.ContentEncoding)+len(object.ContentDisposition)+len(object.ContentLanguage)+len(object.CacheControl)+len(object.Expires)+len(object.StoragePath)+len(object.StorageClass)+len(object.ChecksumCRC32)+len(object.ChecksumCRC32C)+len(object.ChecksumCRC64NVME)+len(object.ChecksumSHA1)+len(object.ChecksumSHA256)+len(object.RetentionMode)+len(object.RetainUntilDate)+len(object.LegalHoldStatus))
 	if object.UserMetadata != nil {
 		size += 64 // map header and initial allocation
 	}
 	for key, value := range object.UserMetadata {
 		size += 64 + int64(len(key)+len(value)) // string headers and map slots
+	}
+	for key, value := range object.Tags {
+		size += 64 + int64(len(key)+len(value))
 	}
 	for _, part := range object.Parts {
 		size += 96 + int64(len(part.ETag)+len(part.ChecksumCRC32)+len(part.ChecksumCRC32C)+len(part.ChecksumCRC64NVME)+len(part.ChecksumSHA1)+len(part.ChecksumSHA256))
@@ -228,6 +235,7 @@ func cloneBucket(bucket *Bucket) *Bucket {
 		return nil
 	}
 	copied := *bucket
+	copied.Tags = maps.Clone(bucket.Tags)
 	return &copied
 }
 
@@ -237,6 +245,7 @@ func cloneObject(object *Object) *Object {
 	}
 	copied := *object
 	copied.UserMetadata = maps.Clone(object.UserMetadata)
+	copied.Tags = maps.Clone(object.Tags)
 	if len(object.Parts) > 0 {
 		copied.Parts = append([]ObjectPart(nil), object.Parts...)
 	}
@@ -297,6 +306,21 @@ func (r *cachedBucketRepository) UpdateOwner(ctx context.Context, name, ownerID 
 		return err
 	}
 	return nil
+}
+
+func (r *cachedBucketRepository) UpdateVersioning(ctx context.Context, name, status string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateVersioning(ctx, name, status)
+}
+
+func (r *cachedBucketRepository) UpdateObjectLock(ctx context.Context, name string, enabled bool, mode string, days, years int) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateObjectLock(ctx, name, enabled, mode, days, years)
+}
+
+func (r *cachedBucketRepository) UpdateTags(ctx context.Context, name string, tags map[string]string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateTags(ctx, name, tags)
 }
 
 func (r *cachedBucketRepository) Delete(ctx context.Context, name string) error {

@@ -3,6 +3,8 @@ import type {
 	ActivityItem,
 	Bucket,
 	BucketLocation,
+	BucketObjectLockConfig,
+	BucketVersioningStatus,
 	CopyObjectRequest,
 	CopyObjectResult,
 	CreateKeyRequest,
@@ -17,9 +19,11 @@ import type {
 	ObjectListing,
 	ObjectListingV1,
 	ObjectMetadata,
+	ObjectVersionItem,
 	PublicObjectUrl,
 	PublicObjectUrlOptions,
 	S3BucketList,
+	S3Tag,
 	ServerConfig,
 	StorageObject,
 	UpdateKeyRequest,
@@ -274,6 +278,12 @@ export class MockFbsClient implements FbsClient {
 	private buckets = structuredClone(MOCK_BUCKETS);
 	private objects = structuredClone(MOCK_OBJECTS);
 	private keys = structuredClone(MOCK_KEYS);
+	private bucketVersioning = new Map<string, BucketVersioningStatus>();
+	private bucketTags = new Map<string, S3Tag[]>();
+	private bucketObjectLock = new Map<string, BucketObjectLockConfig>();
+	private bucketLifecycle = new Map<string, string>();
+	private objectTags = new Map<string, S3Tag[]>();
+	private objectLegalHold = new Map<string, 'ON' | 'OFF'>();
 	private grants: BucketGrant[] = [
 		{
 			id: 'gnt_001',
@@ -767,6 +777,99 @@ export class MockFbsClient implements FbsClient {
 		if (!b) throw new Error(`Bucket "${bucket}" not found`);
 		b.ownerId = newOwnerUserId;
 		return this.summarizeBucket(b);
+	}
+
+	async getBucketVersioning(bucket: string): Promise<BucketVersioningStatus> {
+		await delay(80);
+		return this.bucketVersioning.get(bucket) ?? '';
+	}
+
+	async putBucketVersioning(bucket: string, status: 'Enabled' | 'Suspended'): Promise<void> {
+		await delay(80);
+		const lock = this.bucketObjectLock.get(bucket);
+		if (lock?.enabled && status === 'Suspended') {
+			throw new Error('Cannot suspend versioning while Object Lock is enabled');
+		}
+		this.bucketVersioning.set(bucket, status);
+	}
+
+	async getBucketTagging(bucket: string): Promise<S3Tag[]> {
+		await delay(80);
+		return structuredClone(this.bucketTags.get(bucket) ?? []);
+	}
+
+	async putBucketTagging(bucket: string, tags: S3Tag[]): Promise<void> {
+		await delay(80);
+		this.bucketTags.set(bucket, structuredClone(tags));
+	}
+
+	async deleteBucketTagging(bucket: string): Promise<void> {
+		await delay(80);
+		this.bucketTags.delete(bucket);
+	}
+
+	async getBucketObjectLock(bucket: string): Promise<BucketObjectLockConfig> {
+		await delay(80);
+		return structuredClone(this.bucketObjectLock.get(bucket) ?? { enabled: false });
+	}
+
+	async putBucketObjectLock(bucket: string, config: BucketObjectLockConfig): Promise<void> {
+		await delay(80);
+		if (this.bucketVersioning.get(bucket) !== 'Enabled') {
+			throw new Error('Enable versioning before enabling Object Lock');
+		}
+		this.bucketObjectLock.set(bucket, { ...config, enabled: true });
+	}
+
+	async getBucketLifecycleXml(bucket: string): Promise<string | null> {
+		await delay(80);
+		return this.bucketLifecycle.get(bucket) ?? null;
+	}
+
+	async putBucketLifecycleXml(bucket: string, xml: string): Promise<void> {
+		await delay(80);
+		this.bucketLifecycle.set(bucket, xml);
+	}
+
+	async deleteBucketLifecycle(bucket: string): Promise<void> {
+		await delay(80);
+		this.bucketLifecycle.delete(bucket);
+	}
+
+	async listObjectVersions(bucket: string, prefix = ''): Promise<ObjectVersionItem[]> {
+		await delay(80);
+		return this.objects
+			.filter((o) => o.bucketName === bucket && o.key.startsWith(prefix))
+			.map((o) => ({
+				key: o.key,
+				versionId: 'null',
+				isLatest: true,
+				isDeleteMarker: false,
+				lastModified: o.updatedAt,
+				etag: o.etag,
+				size: o.size,
+				storageClass: 'STANDARD'
+			}));
+	}
+
+	async getObjectTagging(bucket: string, key: string): Promise<S3Tag[]> {
+		await delay(80);
+		return structuredClone(this.objectTags.get(`${bucket}/${key}`) ?? []);
+	}
+
+	async putObjectTagging(bucket: string, key: string, tags: S3Tag[]): Promise<void> {
+		await delay(80);
+		this.objectTags.set(`${bucket}/${key}`, structuredClone(tags));
+	}
+
+	async deleteObjectTagging(bucket: string, key: string): Promise<void> {
+		await delay(80);
+		this.objectTags.delete(`${bucket}/${key}`);
+	}
+
+	async putObjectLegalHold(bucket: string, key: string, status: 'ON' | 'OFF'): Promise<void> {
+		await delay(80);
+		this.objectLegalHold.set(`${bucket}/${key}`, status);
 	}
 
 	private summarizeBucket(bucket: Bucket): Bucket {

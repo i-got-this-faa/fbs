@@ -32,6 +32,9 @@ type Object struct {
 	ID                 string
 	BucketName         string
 	Key                string
+	VersionID          string
+	IsLatest           bool
+	IsDeleteMarker     bool
 	Size               int64
 	ETag               string
 	ContentType        string
@@ -53,6 +56,17 @@ type Object struct {
 	ChecksumSHA1       string
 	ChecksumSHA256     string
 	UserMetadata       map[string]string
+	Tags               map[string]string
+	RetentionMode      string
+	RetainUntilDate    string
+	LegalHoldStatus    string
+}
+
+func (o *Object) EffectiveVersionID() string {
+	if o.VersionID == "" {
+		return "null"
+	}
+	return o.VersionID
 }
 
 func (o *Object) EffectiveStorageClass() string {
@@ -116,10 +130,12 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 	const q = `
 		INSERT INTO objects (id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
 			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class,
-			content_encoding, content_disposition, content_language, cache_control, expires, parts_json)
+			content_encoding, content_disposition, content_language, cache_control, expires, parts_json,
+			version_id, tags_json, retention_mode, retain_until_date, legal_hold_status)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?)
+			?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?)
 		ON CONFLICT(bucket_name, key) DO UPDATE SET
 			id = excluded.id,
 			size = excluded.size,
@@ -142,7 +158,12 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 			content_language = excluded.content_language,
 			cache_control = excluded.cache_control,
 			expires = excluded.expires,
-			parts_json = excluded.parts_json`
+			parts_json = excluded.parts_json,
+			version_id = excluded.version_id,
+			tags_json = excluded.tags_json,
+			retention_mode = excluded.retention_mode,
+			retain_until_date = excluded.retain_until_date,
+			legal_hold_status = excluded.legal_hold_status`
 
 	if obj.CreatedAt.IsZero() {
 		obj.CreatedAt = time.Now().UTC()
@@ -171,6 +192,16 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 		partsStr = &s
 	}
 
+	var tagsStr *string
+	if len(obj.Tags) > 0 {
+		b, err := json.Marshal(obj.Tags)
+		if err != nil {
+			return fmt.Errorf("marshal object tags: %w", err)
+		}
+		s := string(b)
+		tagsStr = &s
+	}
+
 	_, err := db.ExecContext(ctx, q,
 		obj.ID, obj.BucketName, obj.Key, obj.Size, obj.ETag,
 		obj.ContentType, obj.StoragePath, obj.CreatedAt.UTC(), obj.UpdatedAt.UTC(),
@@ -179,6 +210,7 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 		nullify(obj.ChecksumSHA1), nullify(obj.ChecksumSHA256),
 		metaStr, obj.EffectiveStorageClass(),
 		obj.ContentEncoding, obj.ContentDisposition, obj.ContentLanguage, obj.CacheControl, obj.Expires, partsStr,
+		obj.EffectiveVersionID(), tagsStr, obj.RetentionMode, obj.RetainUntilDate, obj.LegalHoldStatus,
 	)
 	if err != nil {
 		return fmt.Errorf("create object: %w", err)
@@ -188,7 +220,8 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 
 const objectSelectColumns = `id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
 	is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class,
-	content_encoding, content_disposition, content_language, cache_control, expires, parts_json`
+	content_encoding, content_disposition, content_language, cache_control, expires, parts_json,
+	version_id, tags_json, retention_mode, retain_until_date, legal_hold_status`
 
 func (r *sqliteObjectRepository) GetByKey(ctx context.Context, bucketName, key string) (*Object, error) {
 	const q = `SELECT ` + objectSelectColumns + ` FROM objects WHERE bucket_name = ? AND key = ?`
@@ -389,26 +422,28 @@ func (r *sqliteObjectRepository) DeleteAllInBucket(ctx context.Context, bucketNa
 func scanObject(row rowScanner) (*Object, error) {
 	var o Object
 	var createdAt, updatedAt string
-	var metaStr, partsStr sql.NullString
+	var metaStr, partsStr, tagsStr sql.NullString
 	var csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256 sql.NullString
 
 	err := row.Scan(&o.ID, &o.BucketName, &o.Key, &o.Size, &o.ETag, &o.ContentType, &o.StoragePath, &createdAt, &updatedAt,
 		&o.IsMultipart, &o.PartsCount, &csCRC32, &csCRC32C, &csCRC64NVME, &csSHA1, &csSHA256, &metaStr, &o.StorageClass,
-		&o.ContentEncoding, &o.ContentDisposition, &o.ContentLanguage, &o.CacheControl, &o.Expires, &partsStr)
+		&o.ContentEncoding, &o.ContentDisposition, &o.ContentLanguage, &o.CacheControl, &o.Expires, &partsStr,
+		&o.VersionID, &tagsStr, &o.RetentionMode, &o.RetainUntilDate, &o.LegalHoldStatus)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrObjectNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("scan object: %w", err)
 	}
+	o.IsLatest = true
 
-	if err := applyScannedExtras(&o, createdAt, updatedAt, metaStr, partsStr, csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256); err != nil {
+	if err := applyScannedExtras(&o, createdAt, updatedAt, metaStr, partsStr, tagsStr, csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256); err != nil {
 		return nil, err
 	}
 
 	return &o, nil
 }
-func applyScannedExtras(o *Object, createdAt, updatedAt string, metaStr, partsStr sql.NullString, csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256 sql.NullString) error {
+func applyScannedExtras(o *Object, createdAt, updatedAt string, metaStr, partsStr, tagsStr sql.NullString, csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256 sql.NullString) error {
 	o.ChecksumCRC32 = csCRC32.String
 	o.ChecksumCRC32C = csCRC32C.String
 	o.ChecksumCRC64NVME = csCRC64NVME.String
@@ -435,5 +470,23 @@ func applyScannedExtras(o *Object, createdAt, updatedAt string, metaStr, partsSt
 			return fmt.Errorf("unmarshal parts metadata: %w", err)
 		}
 	}
+	if tagsStr.Valid && tagsStr.String != "" {
+		if err := json.Unmarshal([]byte(tagsStr.String), &o.Tags); err != nil {
+			return fmt.Errorf("unmarshal object tags: %w", err)
+		}
+	}
 	return nil
+}
+
+func marshalStringMap(m map[string]string) (string, error) {
+	b, err := json.Marshal(m)
+	return string(b), err
+}
+
+func unmarshalStringMap(raw string) (map[string]string, error) {
+	var m map[string]string
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return nil, err
+	}
+	return m, nil
 }

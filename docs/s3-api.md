@@ -21,31 +21,37 @@ After authentication, each data-plane operation is authorized through a fixed ac
 | Operation | Request | Notes |
 | --- | --- | --- |
 | List buckets | `GET /` | Admins see all buckets. Members see owned buckets plus any bucket with an active grant. Supports `max-buckets`, `continuation-token`, and `prefix`. |
-| Create bucket | `PUT /{bucket}` or `PUT /{bucket}/` | Empty body or `CreateBucketConfiguration` with empty or `us-east-1` location. Any authenticated user may create; becomes owner. |
+| Create bucket | `PUT /{bucket}` or `PUT /{bucket}/` | Empty body or `CreateBucketConfiguration` with empty or `us-east-1` location. Supports `x-amz-bucket-object-lock-enabled: true` (automatically enables versioning). Any authenticated user may create; becomes owner. |
 | Head bucket | `HEAD /{bucket}` or `HEAD /{bucket}/` | Requires `s3:ListBucket` (or owner/admin). |
 | Get bucket location | `GET /{bucket}?location` | Requires `s3:ListBucket` (or owner/admin). |
+| Get / Put bucket versioning | `GET` / `PUT /{bucket}?versioning` | Owner or admin only. Supports `Enabled` and `Suspended` (suspending is blocked with `409 InvalidBucketState` when Object Lock is enabled). |
+| Get / Put / Delete bucket tagging | `GET` / `PUT` / `DELETE /{bucket}?tagging` | Owner or admin only. Up to 50 tags per bucket; `GET` returns `404 NoSuchTagSet` when unset. |
+| Get / Put Object Lock configuration | `GET` / `PUT /{bucket}?object-lock` | Owner or admin only. Supports enabling Object Lock on versioned buckets and `DefaultRetention` (`GOVERNANCE` or `COMPLIANCE` with `Days` or `Years`). |
 | List objects v1 | `GET /{bucket}` or `GET /{bucket}?list-type=1` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `marker`, `max-keys`, `encoding-type=url`. |
 | List objects v2 | `GET /{bucket}?list-type=2` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `start-after`, `continuation-token`, `max-keys`, `encoding-type=url`, `fetch-owner=true`. |
-| Presigned POST upload | `POST /{bucket}` (`multipart/form-data`) | Browser form uploads with SigV4 or SigV2 base64 JSON policy, `${filename}` substitution, and `200`/`201`/`204`/`303` responses. |
-| List object versions | `GET /{bucket}?versions` | Compatibility stub. Returns current objects with `VersionId: "null"` and `IsLatest: true` (versioning is not supported; `delimiter` returns `501`). |
+| Presigned POST upload | `POST /{bucket}` (`multipart/form-data`) | Browser form uploads with SigV4 or SigV2 base64 JSON policy, `${filename}` substitution, tagging, Object Lock, and `200`/`201`/`204`/`303` responses. |
+| List object versions | `GET /{bucket}?versions` | Lists object versions and delete markers with `prefix`, `delimiter`, `key-marker`, `version-id-marker`, `max-keys`, and `encoding-type=url`. |
 | List multipart uploads | `GET /{bucket}?uploads` | Requires `s3:ListBucket`; lists active multipart uploads (`prefix`, `key-marker`, `upload-id-marker`, `max-uploads`). |
-| Get bucket lifecycle | `GET /{bucket}?lifecycle` | Owner or admin only. Returns the bucket lifecycle rule. |
-| Put bucket lifecycle | `PUT /{bucket}?lifecycle` | Owner or admin only. Sets one `STANDARD_IA` or `GLACIER` transition rule. See [Lifecycle Transitions](./lifecycle-transitions.md) and [Archive Restores](./archive-restores.md). |
-| Delete bucket lifecycle | `DELETE /{bucket}?lifecycle` | Owner or admin only. Removes the bucket lifecycle rule. |
-| Delete bucket | `DELETE /{bucket}` | Admin or owner only; not grantable. Requires bucket to be empty. |
-| Delete objects | `POST /{bucket}?delete` (also `DELETE /{bucket}?delete`) | Each key authorized for `s3:DeleteObject`; denied keys are always returned as per-key errors. Quiet mode suppresses only successful `<Deleted>` entries. AWS clients use POST. |
+| Get bucket lifecycle | `GET /{bucket}?lifecycle` | Owner or admin only. Returns the bucket lifecycle XML configuration. |
+| Put bucket lifecycle | `PUT /{bucket}?lifecycle` | Owner or admin only. Supports multiple rules, `Filter`/`And` (prefix, tags, object size), `Transition` (`STANDARD_IA`/`GLACIER`), `Expiration` (`Days`, `Date`, `ExpiredObjectDeleteMarker`), `NoncurrentVersionExpiration`, `NoncurrentVersionTransition`, and `AbortIncompleteMultipartUpload`. See [Lifecycle Transitions](./lifecycle-transitions.md) and [Archive Restores](./archive-restores.md). |
+| Delete bucket lifecycle | `DELETE /{bucket}?lifecycle` | Owner or admin only. Removes the bucket lifecycle configuration. |
+| Delete bucket | `DELETE /{bucket}` | Admin or owner only; not grantable. Requires bucket to have no live objects, noncurrent versions, or delete markers. |
+| Delete objects | `POST /{bucket}?delete` (also `DELETE /{bucket}?delete`) | Supports `<VersionId>`, `<ETag>`, and `x-amz-bypass-governance-retention`. Each key authorized for `s3:DeleteObject`; locked or denied keys return per-key errors. |
 
 ## Supported Object Operations
 
 | Operation | Request | Notes |
 | --- | --- | --- |
-| Put object | `PUT /{bucket}/{key}` | Stores object, computes MD5 ETag, decodes `aws-chunked` streams and trailers, persists HTTP metadata headers (`Content-Type`, `Content-Encoding`, `Content-Disposition`, `Content-Language`, `Cache-Control`, `Expires`, `x-amz-meta-*`), and validates checksums when present. |
-| Get object | `GET /{bucket}/{key}` | Supports `Range` (with S3 XML `416 InvalidRange`), `?partNumber=N` on multipart objects, `x-amz-checksum-mode: ENABLED`, conditional headers, and all six `response-*` query overrides. |
-| Head object | `HEAD /{bucket}/{key}` | Same metadata headers as GET without body, including `partNumber`, `x-amz-checksum-mode: ENABLED`, and response overrides. |
+| Put object | `PUT /{bucket}/{key}` | Stores object (creating a new version when bucket versioning is enabled), computes MD5 ETag, decodes `aws-chunked` streams and trailers, persists HTTP metadata headers, `x-amz-tagging`, and Object Lock headers (or bucket default retention), and validates checksums when present. |
+| Get object | `GET /{bucket}/{key}` | Supports `?versionId=`, `Range` (with S3 XML `416 InvalidRange`), `?partNumber=N`, `x-amz-checksum-mode: ENABLED`, conditional headers, and all six `response-*` query overrides. Emits `x-amz-version-id`, `x-amz-tagging-count`, and Object Lock headers when set. |
+| Head object | `HEAD /{bucket}/{key}` | Same metadata headers as GET without body, including `?versionId=`, `partNumber`, `x-amz-checksum-mode: ENABLED`, and response overrides. |
+| Get / Put / Delete object tagging | `GET` / `PUT` / `DELETE /{bucket}/{key}?tagging[&versionId=]` | Up to 10 tags per object version. `GET` returns `<Tagging><TagSet/></Tagging>` when empty. |
+| Get / Put object retention | `GET` / `PUT /{bucket}/{key}?retention[&versionId=]` | Enforces `GOVERNANCE` (bypassable with `x-amz-bypass-governance-retention: true`) and `COMPLIANCE` (cannot be shortened or downgraded). |
+| Get / Put object legal hold | `GET` / `PUT /{bucket}/{key}?legal-hold[&versionId=]` | Sets `ON` or `OFF`. Objects with `ON` cannot be permanently deleted. |
 | Get object attributes | `GET /{bucket}/{key}?attributes` | Returns requested object attributes (`ETag`, `Checksum`, `ObjectParts`, `StorageClass`, `ObjectSize`) as XML, including paginated part lists. |
 | Restore object | `POST /{bucket}/{key}?restore` | Requires `s3:RestoreObject` (or owner/admin). Restores a `GLACIER` archived object. See [Archive Restores](./archive-restores.md). |
-| Delete object | `DELETE /{bucket}/{key}` | Idempotent success for missing objects. Honors `If-Match` conditional deletes (`412 PreconditionFailed` on mismatch, `404 NoSuchKey` if absent). |
-| Copy object | `PUT /{bucket}/{key}` with `x-amz-copy-source` | Supports copy and content-type replacement via `x-amz-metadata-directive`. |
+| Delete object | `DELETE /{bucket}/{key}[?versionId=]` | Creates a delete marker on versioned buckets when `versionId` is omitted, or permanently removes a specific version (promoting the previous version if latest). Enforces Object Lock and `If-Match`. |
+| Copy object | `PUT /{bucket}/{key}` with `x-amz-copy-source` | Supports `?versionId=` in copy source, `x-amz-metadata-directive`, `x-amz-tagging-directive`, and Object Lock headers. |
 
 PutObject, CopyObject, and CreateMultipartUpload accept `x-amz-storage-class`
 values `STANDARD` and `STANDARD_IA`. If omitted, the destination bucket default
@@ -174,14 +180,13 @@ When `delimiter` is present, keys are grouped into common prefixes at the first 
 
 ## Unsupported S3 Features
 
-Every unsupported S3 bucket or object subresource (such as `?tagging`, `?encryption`, `?versioning`, `?object-lock`, `?retention`, `?legal-hold`, `?acl`, `?cors`, `?policy`, `?website`, `?notification`, `?replication`, `?logging`, `?publicAccessBlock`, `?ownershipControls`, `?torrent`, and `?select`) returns `501 NotImplemented` across all HTTP methods instead of falling through to standard bucket or object handlers.
+Every unsupported S3 bucket or object subresource (such as `?encryption`, `?acl`, `?cors`, `?policy`, `?website`, `?notification`, `?replication`, `?logging`, `?publicAccessBlock`, `?ownershipControls`, `?torrent`, and `?select`) returns `501 NotImplemented` across all HTTP methods instead of falling through to standard bucket or object handlers.
 
-Unsupported write and read headers (`x-amz-server-side-encryption*`, non-private `x-amz-acl` and `x-amz-grant-*`, `x-amz-tagging`, and `x-amz-object-lock-*`) also return `501 NotImplemented` until those features are implemented. Unconfigured virtual-hosted requests (such as `*.localhost` or subdomains of `FBS_PUBLIC_BASE_URL`) return `400 InvalidRequest` instead of routing to the wrong bucket.
+Unsupported write and read headers (`x-amz-server-side-encryption*`, non-private `x-amz-acl` and `x-amz-grant-*`) also return `501 NotImplemented` until those features are implemented. Unconfigured virtual-hosted requests (such as `*.localhost` or subdomains of `FBS_PUBLIC_BASE_URL`) return `400 InvalidRequest` instead of routing to the wrong bucket.
 
 - ACL operations.
 - Bucket CORS and policy operations through S3 routes.
-- Bucket versioning (only the `ListObjectVersions` compatibility stub is provided).
-- Object version IDs in copy source or object requests.
-- Object Lock, object tagging, and server-side encryption.
+- Server-side encryption (SSE-S3, SSE-C, SSE-KMS).
+- Event notifications, static website hosting, access logging, and replication.
 - Operations not listed above.
 

@@ -6,7 +6,7 @@ This page compares how they differ in architecture, footprint, features, and lic
 
 ## Quick Pick
 
-- **Pick FBS** if you want a lightweight, zero-dependency single-node server (~15 MiB idle RSS for `fbs-core`, pure-Go SQLite + local disk) with an optional web dashboard, revocable share links, and no need for replication, versioning, or object lock.
+- **Pick FBS** if you want a lightweight, zero-dependency single-node server (~15 MiB idle RSS for `fbs-core`, pure-Go SQLite + local disk) with bucket versioning, Object Lock, lifecycle rules, an optional web dashboard, and revocable share links, without cluster setup.
 - **Pick Garage** if you want lightweight, geo-distributed replication across a few machines or sites, and don't need versioning, IAM policies, or a built-in web UI.
 - **Pick SeaweedFS** if you need an Apache-2.0 store that scales out, handles huge file counts, or also exposes POSIX/WebDAV alongside S3.
 - **Pick RustFS** if you want the closest feature match to MinIO (versioning, object lock, IAM/bucket policies, erasure coding, web console) under Apache-2.0.
@@ -24,8 +24,8 @@ This page compares how they differ in architecture, footprint, features, and lic
 | **Replication / HA** | No (rely on disk + backups) | Yes (multi-node / multi-site) | Yes (replication & erasure coding) | Yes (replication & erasure coding) |
 | **Built-in Web UI** | Optional (`fbs-web` in full image; omitted in `fbs-core`) | No (CLI / admin API; third-party UIs exist) | Yes | Yes |
 | **S3 addressing** | Path-style & virtual-host (`--s3-domain`) | Path-style & virtual-host | Path-style & virtual-host | Path-style & virtual-host |
-| **Versioning** | No (`ListObjectVersions` stub only) | No (`GetBucketVersioning` stub only) | Yes | Yes |
-| **Object Lock (WORM)** | No | No | API supported *(verify enforcement for your version)* | Yes |
+| **Versioning** | Yes | No (`GetBucketVersioning` stub only) | Yes | Yes |
+| **Object Lock (WORM)** | Yes (`GOVERNANCE`, `COMPLIANCE`, legal hold) | No | API supported *(verify enforcement for your version)* | Yes |
 | **Access control** | Roles, bucket owners, per-bucket/prefix grants via Management API | Per-bucket key grants (`read`/`write`/`owner`) via CLI/API | IAM, STS, and bucket policies | IAM and bucket policies |
 | **S3 ACLs / bucket policies** | No | No | Yes | Bucket policies only (no legacy ACLs) |
 | **Public sharing** | Presigned URLs, signed public URLs (`/public/...`), revocable short links (`/s/{code}`) | Presigned URLs, static website hosting | Presigned URLs, filer HTTP serving | Presigned URLs, bucket policies |
@@ -41,10 +41,10 @@ This page compares how they differ in architecture, footprint, features, and lic
 ### Where FBS is intentionally limited
 - **No clustering or replication.** If the disk dies, you restore from backup. Object bytes are stored under opaque UUID filenames (`data/{bucket}/{uuid}`), so always back up the SQLite database and data directory together. See [Storage And Metadata](./storage-and-metadata.md) and [Backup](./operations.md#backup).
 - **SQLite power-loss policy.** SQLite runs in WAL mode with `synchronous=NORMAL`, so the database stays consistent across crashes, though the most recent committed writes can roll back on sudden power loss.
-- **No versioning, object lock, S3 ACLs, or S3 bucket/CORS routes.** `ListObjectVersions` returns current objects with `VersionId: "null"` for client compatibility, and overwrites replace the existing object. CORS is configured on the server; access is managed through the [Management API](./management-api.md). See [S3 API](./s3-api.md) for the full supported list.
+- **No S3 ACLs or S3 bucket policy/CORS routes yet.** CORS is configured on the server; access is managed through the [Management API](./management-api.md). See [S3 API](./s3-api.md) for the full supported list.
 - **Plain HTTP only.** Put FBS behind a reverse proxy (Caddy, Nginx, Traefik) for TLS termination and set `FBS_PUBLIC_BASE_URL`. See [Reverse Proxy Notes](./operations.md#reverse-proxy-notes).
 
-> **Unsupported S3 subresources:** Unsupported bucket and object subresources (such as `?tagging` or `?encryption`) return `501 NotImplemented` instead of mutating objects or buckets.
+> **Unsupported S3 subresources:** Unsupported bucket and object subresources (such as `?encryption` or `?acl`) return `501 NotImplemented` instead of mutating objects or buckets.
 
 ## Migrating From MinIO to FBS
 

@@ -207,15 +207,21 @@ type ObjectChecksum struct {
 }
 
 type ListVersionsResult struct {
-	XMLName       xml.Name            `xml:"ListVersionsResult"`
-	Xmlns         string              `xml:"xmlns,attr"`
-	Name          string              `xml:"Name"`
-	Prefix        string              `xml:"Prefix"`
-	KeyMarker     string              `xml:"KeyMarker"`
-	NextKeyMarker string              `xml:"NextKeyMarker,omitempty"`
-	MaxKeys       int                 `xml:"MaxKeys"`
-	IsTruncated   bool                `xml:"IsTruncated"`
-	Version       []ListVersionsEntry `xml:"Version,omitempty"`
+	XMLName             xml.Name                `xml:"ListVersionsResult"`
+	Xmlns               string                  `xml:"xmlns,attr"`
+	Name                string                  `xml:"Name"`
+	Prefix              string                  `xml:"Prefix"`
+	KeyMarker           string                  `xml:"KeyMarker"`
+	VersionIDMarker     string                  `xml:"VersionIdMarker,omitempty"`
+	NextKeyMarker       string                  `xml:"NextKeyMarker,omitempty"`
+	NextVersionIDMarker string                  `xml:"NextVersionIdMarker,omitempty"`
+	MaxKeys             int                     `xml:"MaxKeys"`
+	Delimiter           string                  `xml:"Delimiter,omitempty"`
+	EncodingType        string                  `xml:"EncodingType,omitempty"`
+	IsTruncated         bool                    `xml:"IsTruncated"`
+	Version             []ListVersionsEntry     `xml:"Version,omitempty"`
+	DeleteMarker        []ListDeleteMarkerEntry `xml:"DeleteMarker,omitempty"`
+	CommonPrefixes      []listCommonPrefix      `xml:"CommonPrefixes,omitempty"`
 }
 
 type ListVersionsEntry struct {
@@ -226,4 +232,13 @@ type ListVersionsEntry struct {
 	ETag         string `xml:"ETag"`
 	Size         int64  `xml:"Size"`
 	StorageClass string `xml:"StorageClass"`
+	Owner        *Owner `xml:"Owner,omitempty"`
+}
+
+type ListDeleteMarkerEntry struct {
+	Key          string `xml:"Key"`
+	VersionID    string `xml:"VersionId"`
+	IsLatest     bool   `xml:"IsLatest"`
+	LastModified string `xml:"LastModified"`
+	Owner        *Owner `xml:"Owner,omitempty"`
 }

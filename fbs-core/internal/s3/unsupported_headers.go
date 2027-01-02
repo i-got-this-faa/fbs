@@ -32,19 +32,6 @@ var unsupportedACLGrantHeaders = []string{
 	"x-amz-grant-full-control",
 }
 
-var unsupportedTaggingHeaders = []string{
-	"x-amz-tagging",
-	"x-amz-tagging-directive",
-}
-
-var unsupportedObjectLockHeaders = []string{
-	"x-amz-bucket-object-lock-enabled",
-	"x-amz-object-lock-mode",
-	"x-amz-object-lock-retain-until-date",
-	"x-amz-object-lock-legal-hold",
-	"x-amz-bypass-governance-retention",
-}
-
 func hasAnyHeader(r *http.Request, names []string) bool {
 	for _, name := range names {
 		if strings.TrimSpace(r.Header.Get(name)) != "" {
@@ -62,12 +49,10 @@ func hasUnsupportedACLHeader(r *http.Request) bool {
 }
 
 // rejectUnsupportedWriteHeaders returns true and writes 501 NotImplemented when
-// a write request asks for SSE, non-private ACLs, tagging, or Object Lock.
+// a write request asks for SSE or non-private ACLs before those features exist.
 func (h *ObjectHandlers) rejectUnsupportedWriteHeaders(w http.ResponseWriter, r *http.Request) bool {
 	if hasAnyHeader(r, unsupportedEncryptionHeaders) ||
-		hasUnsupportedACLHeader(r) ||
-		hasAnyHeader(r, unsupportedTaggingHeaders) ||
-		hasAnyHeader(r, unsupportedObjectLockHeaders) {
+		hasUnsupportedACLHeader(r) {
 		h.NotImplemented(w, r)
 		return true
 	}
@@ -78,16 +63,6 @@ func (h *ObjectHandlers) rejectUnsupportedWriteHeaders(w http.ResponseWriter, r 
 // a GET/HEAD request supplies SSE-C headers before encryption is implemented.
 func (h *ObjectHandlers) rejectUnsupportedReadHeaders(w http.ResponseWriter, r *http.Request) bool {
 	if hasAnyHeader(r, unsupportedSSECHeaders) {
-		h.NotImplemented(w, r)
-		return true
-	}
-	return false
-}
-
-// rejectUnsupportedDeleteHeaders returns true and writes 501 NotImplemented
-// when a DELETE request uses Object Lock bypass headers before lock exists.
-func (h *ObjectHandlers) rejectUnsupportedDeleteHeaders(w http.ResponseWriter, r *http.Request) bool {
-	if strings.TrimSpace(r.Header.Get("x-amz-bypass-governance-retention")) != "" {
 		h.NotImplemented(w, r)
 		return true
 	}

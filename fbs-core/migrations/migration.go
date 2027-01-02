@@ -352,6 +352,92 @@ END;
 			return addColumnIfMissing(tx, "objects", "parts_json", "TEXT", "")
 		},
 	},
+	{
+		version: 19,
+		name:    "add bucket versioning, object versions, tagging, and Object Lock",
+		run: func(tx *sql.Tx) error {
+			if err := addColumnIfMissing(tx, "buckets", "versioning_status", "TEXT", "''"); err != nil {
+				return err
+			}
+			if err := addColumnIfMissing(tx, "buckets", "object_lock_enabled", "INTEGER", "0"); err != nil {
+				return err
+			}
+			if err := addColumnIfMissing(tx, "buckets", "object_lock_default_mode", "TEXT", "''"); err != nil {
+				return err
+			}
+			if err := addColumnIfMissing(tx, "buckets", "object_lock_default_days", "INTEGER", "0"); err != nil {
+				return err
+			}
+			if err := addColumnIfMissing(tx, "buckets", "object_lock_default_years", "INTEGER", "0"); err != nil {
+				return err
+			}
+			if err := addColumnIfMissing(tx, "buckets", "tags_json", "TEXT", ""); err != nil {
+				return err
+			}
+
+			if err := addColumnIfMissing(tx, "objects", "version_id", "TEXT", "'null'"); err != nil {
+				return err
+			}
+			if err := addColumnIfMissing(tx, "objects", "tags_json", "TEXT", ""); err != nil {
+				return err
+			}
+			for _, col := range []string{"retention_mode", "retain_until_date", "legal_hold_status"} {
+				if err := addColumnIfMissing(tx, "objects", col, "TEXT", "''"); err != nil {
+					return err
+				}
+				if err := addColumnIfMissing(tx, "multipart_uploads", col, "TEXT", "''"); err != nil {
+					return err
+				}
+			}
+			if err := addColumnIfMissing(tx, "multipart_uploads", "tags_json", "TEXT", ""); err != nil {
+				return err
+			}
+
+			const versionsTable = `
+CREATE TABLE IF NOT EXISTS object_versions (
+	seq                 INTEGER PRIMARY KEY AUTOINCREMENT,
+	id                  TEXT NOT NULL,
+	bucket_name         TEXT NOT NULL REFERENCES buckets(name) ON DELETE CASCADE,
+	key                 TEXT NOT NULL,
+	version_id          TEXT NOT NULL,
+	is_latest           INTEGER NOT NULL DEFAULT 0,
+	is_delete_marker    INTEGER NOT NULL DEFAULT 0,
+	size                INTEGER NOT NULL DEFAULT 0,
+	etag                TEXT NOT NULL DEFAULT '',
+	content_type        TEXT NOT NULL DEFAULT '',
+	content_encoding    TEXT NOT NULL DEFAULT '',
+	content_disposition TEXT NOT NULL DEFAULT '',
+	content_language    TEXT NOT NULL DEFAULT '',
+	cache_control       TEXT NOT NULL DEFAULT '',
+	expires             TEXT NOT NULL DEFAULT '',
+	storage_path        TEXT NOT NULL DEFAULT '',
+	storage_class       TEXT NOT NULL DEFAULT 'STANDARD',
+	is_multipart        INTEGER NOT NULL DEFAULT 0,
+	parts_count         INTEGER NOT NULL DEFAULT 0,
+	parts_json          TEXT,
+	checksum_crc32      TEXT,
+	checksum_crc32c     TEXT,
+	checksum_crc64nvme  TEXT,
+	checksum_sha1       TEXT,
+	checksum_sha256     TEXT,
+	user_metadata       TEXT,
+	tags_json           TEXT,
+	retention_mode      TEXT NOT NULL DEFAULT '',
+	retain_until_date   TEXT NOT NULL DEFAULT '',
+	legal_hold_status   TEXT NOT NULL DEFAULT '',
+	created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	UNIQUE(bucket_name, key, version_id)
+);
+CREATE INDEX IF NOT EXISTS idx_object_versions_bucket_key_seq
+	ON object_versions(bucket_name, key, seq DESC);
+CREATE INDEX IF NOT EXISTS idx_object_versions_storage_path
+	ON object_versions(storage_path) WHERE storage_path <> '';
+`
+			_, err := tx.Exec(versionsTable)
+			return err
+		},
+	},
 }
 
 // validSQLIdentifier matches simple SQLite identifiers: letter/digit/underscore,

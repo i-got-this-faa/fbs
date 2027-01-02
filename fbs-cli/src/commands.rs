@@ -19,6 +19,7 @@ pub struct UploadArgs {
     pub content_disposition: Option<String>,
     pub content_language: Option<String>,
     pub meta: Vec<String>,
+    pub tag: Vec<String>,
     pub json: bool,
 }
 
@@ -73,6 +74,7 @@ pub fn upload(args: UploadArgs) -> Result<()> {
     });
 
     let user_metadata = parse_meta_pairs(&args.meta)?;
+    let tags = parse_tag_pairs(&args.tag)?;
     let headers = ObjectHeaders {
         content_type,
         cache_control: args.cache_control,
@@ -80,6 +82,7 @@ pub fn upload(args: UploadArgs) -> Result<()> {
         content_disposition: args.content_disposition,
         content_language: args.content_language,
         user_metadata,
+        tags,
     };
 
     let config = config::load_with_env()?;
@@ -118,6 +121,26 @@ fn parse_meta_pairs(pairs: &[String]) -> Result<Vec<(String, String)>> {
             bail!("invalid --meta key {k:?}: use letters, digits, '-' or '_'");
         }
         out.push((key, v.to_owned()));
+    }
+    Ok(out)
+}
+
+fn parse_tag_pairs(pairs: &[String]) -> Result<Vec<(String, String)>> {
+    if pairs.len() > 10 {
+        bail!("at most 10 --tag entries are allowed per object");
+    }
+    let mut out = Vec::with_capacity(pairs.len());
+    for entry in pairs {
+        let (k, v) = entry
+            .split_once('=')
+            .with_context(|| format!("invalid --tag {entry:?}: expected KEY=VALUE"))?;
+        if k.is_empty() || k.len() > 128 || v.len() > 256 {
+            bail!("invalid --tag {entry:?}: key must be 1..=128 bytes and value at most 256 bytes");
+        }
+        if out.iter().any(|(existing, _)| existing == k) {
+            bail!("duplicate --tag key {k:?}");
+        }
+        out.push((k.to_owned(), v.to_owned()));
     }
     Ok(out)
 }
@@ -243,5 +266,19 @@ mod tests {
         );
         assert!(parse_meta_pairs(&["missing-equals".into()]).is_err());
         assert!(parse_meta_pairs(&["bad key=val".into()]).is_err());
+    }
+
+    #[test]
+    fn tag_pairs_validate_limits_and_duplicates() {
+        let parsed = parse_tag_pairs(&["env=prod".into(), "team=core ops".into()]).expect("tags");
+        assert_eq!(
+            parsed,
+            vec![
+                ("env".into(), "prod".into()),
+                ("team".into(), "core ops".into()),
+            ]
+        );
+        assert!(parse_tag_pairs(&["env=1".into(), "env=2".into()]).is_err());
+        assert!(parse_tag_pairs(&["=missing-key".into()]).is_err());
     }
 }

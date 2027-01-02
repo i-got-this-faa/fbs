@@ -157,6 +157,29 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var tags map[string]string
+	if rawTagging := strings.TrimSpace(formFieldCI(fields, "tagging")); rawTagging != "" {
+		var doc taggingXML
+		if err := decodeXMLRequest([]byte(rawTagging), &doc); err != nil || doc.XMLName.Local != "Tagging" {
+			WriteS3Error(w, r, http.StatusBadRequest, codeMalformedXML, messageMalformedXML)
+			return
+		}
+		tags, err = validateTagEntries(doc.TagSet.Tags, maxObjectTags)
+		if err != nil {
+			writeTagValidationError(w, r, err)
+			return
+		}
+	} else if rawHeaderTag := synthReq.Header.Get("x-amz-tagging"); rawHeaderTag != "" {
+		tags, err = parseTaggingHeader(rawHeaderTag)
+		if err != nil {
+			writeTagValidationError(w, r, err)
+			return
+		}
+	}
+	lockHeaders, ok := h.parseObjectLockWriteHeaders(w, synthReq, bucket)
+	if !ok {
+		return
+	}
 	pipeline, err := newChecksumPipeline(synthReq)
 	if err != nil {
 		if errors.Is(err, errInvalidDigest) {
@@ -201,6 +224,10 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:          now,
 		UpdatedAt:          now,
 		UserMetadata:       parseMetadataHeaders(synthReq),
+		Tags:               tags,
+		RetentionMode:      lockHeaders.retentionMode,
+		RetainUntilDate:    lockHeaders.retainUntilDate,
+		LegalHoldStatus:    lockHeaders.legalHoldStatus,
 		ChecksumCRC32:      cs["x-amz-checksum-crc32"],
 		ChecksumCRC32C:     cs["x-amz-checksum-crc32c"],
 		ChecksumCRC64NVME:  cs["x-amz-checksum-crc64nvme"],
@@ -208,7 +235,12 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 		ChecksumSHA256:     cs["x-amz-checksum-sha256"],
 	}
 
-	replacedPath, err := h.Objects.Replace(r.Context(), obj, "", "")
+	var replacedPath string
+	if h.Versions != nil && bucket.VersioningStatus != "" {
+		replacedPath, err = h.Versions.PutVersion(r.Context(), bucket, obj, "", "")
+	} else {
+		replacedPath, err = h.Objects.Replace(r.Context(), obj, "", "")
+	}
 	if err != nil {
 		h.logError("create post object metadata", err, bucketName, key, storagePath)
 		h.deleteStoredFile(storagePath, "discard failed post object write", bucketName, key)
@@ -223,6 +255,9 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 	location := "/" + bucketName + "/" + key
 	w.Header().Set("ETag", quoteETag(obj.ETag))
 	w.Header().Set("Location", location)
+	if bucket.VersioningStatus != "" {
+		w.Header().Set("x-amz-version-id", obj.EffectiveVersionID())
+	}
 	for name, value := range cs {
 		w.Header().Set(name, value)
 	}

@@ -3,7 +3,8 @@
 	const tabs = [
 		{ value: 'objects', label: 'Objects' },
 		{ value: 'permissions', label: 'Permissions' },
-		{ value: 'share-links', label: 'Share links' }
+		{ value: 'share-links', label: 'Share links' },
+		{ value: 'settings', label: 'Settings' }
 	] as const;
 	const {
 		activeTab,

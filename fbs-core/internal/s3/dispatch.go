@@ -22,7 +22,6 @@ var unsupportedBucketSubresources = []string{
 	"metadataTable",
 	"metrics",
 	"notification",
-	"object-lock",
 	"ownershipControls",
 	"policy",
 	"policyStatus",
@@ -31,9 +30,7 @@ var unsupportedBucketSubresources = []string{
 	"requestPayment",
 	"retention",
 	"select",
-	"tagging",
 	"torrent",
-	"versioning",
 	"website",
 }
 
@@ -41,12 +38,8 @@ var unsupportedBucketSubresources = []string{
 // implemented yet so GET/HEAD/PUT/POST/DELETE never silently fall through.
 var unsupportedObjectSubresources = []string{
 	"acl",
-	"legal-hold",
-	"retention",
 	"select",
-	"tagging",
 	"torrent",
-	"versionId",
 }
 
 func hasAnyQueryKey(query url.Values, keys []string) bool {
@@ -68,8 +61,18 @@ func hasUnsupportedObjectSubresource(query url.Values) bool {
 
 func (h *ObjectHandlers) DispatchBucketGet(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	if query.Has("lifecycle") {
+	switch {
+	case query.Has("lifecycle"):
 		h.bucketLifecycle(w, r)
+		return
+	case query.Has("versioning"):
+		h.GetBucketVersioning(w, r)
+		return
+	case query.Has("tagging"):
+		h.GetBucketTagging(w, r)
+		return
+	case query.Has("object-lock"):
+		h.GetObjectLockConfiguration(w, r)
 		return
 	}
 	if hasUnsupportedBucketSubresource(query) || query.Has("delete") || query.Has("uploadId") {
@@ -95,7 +98,8 @@ func (h *ObjectHandlers) DispatchBucketGet(w http.ResponseWriter, r *http.Reques
 func (h *ObjectHandlers) DispatchBucketHead(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if hasUnsupportedBucketSubresource(query) ||
-		query.Has("lifecycle") || query.Has("versions") || query.Has("uploads") ||
+		query.Has("lifecycle") || query.Has("versioning") || query.Has("tagging") ||
+		query.Has("object-lock") || query.Has("versions") || query.Has("uploads") ||
 		query.Has("location") || query.Has("delete") || query.Has("uploadId") {
 		h.NotImplemented(w, r)
 		return
@@ -105,8 +109,18 @@ func (h *ObjectHandlers) DispatchBucketHead(w http.ResponseWriter, r *http.Reque
 
 func (h *ObjectHandlers) DispatchBucketPut(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	if query.Has("lifecycle") {
+	switch {
+	case query.Has("lifecycle"):
 		h.bucketLifecycle(w, r)
+		return
+	case query.Has("versioning"):
+		h.PutBucketVersioning(w, r)
+		return
+	case query.Has("tagging"):
+		h.PutBucketTagging(w, r)
+		return
+	case query.Has("object-lock"):
+		h.PutObjectLockConfiguration(w, r)
 		return
 	}
 	if hasUnsupportedBucketSubresource(query) ||
@@ -128,6 +142,7 @@ func (h *ObjectHandlers) DispatchBucketPost(w http.ResponseWriter, r *http.Reque
 		h.PostObject(w, r)
 	case hasUnsupportedBucketSubresource(query) ||
 		query.Has("uploads") || query.Has("uploadId") || query.Has("lifecycle") ||
+		query.Has("versioning") || query.Has("tagging") || query.Has("object-lock") ||
 		query.Has("versions") || query.Has("location"):
 		h.NotImplemented(w, r)
 	default:
@@ -137,12 +152,17 @@ func (h *ObjectHandlers) DispatchBucketPost(w http.ResponseWriter, r *http.Reque
 
 func (h *ObjectHandlers) DispatchBucketDelete(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	if query.Has("lifecycle") {
+	switch {
+	case query.Has("lifecycle"):
 		h.bucketLifecycle(w, r)
+		return
+	case query.Has("tagging"):
+		h.DeleteBucketTagging(w, r)
 		return
 	}
 	switch {
 	case hasUnsupportedBucketSubresource(query) ||
+		query.Has("versioning") || query.Has("object-lock") ||
 		query.Has("uploads") || query.Has("uploadId") ||
 		query.Has("versions") || query.Has("location"):
 		h.NotImplemented(w, r)
@@ -160,20 +180,26 @@ func (h *ObjectHandlers) DispatchObjectGet(w http.ResponseWriter, r *http.Reques
 		h.NotImplemented(w, r)
 		return
 	}
-	if query.Has("uploadId") {
+	switch {
+	case query.Has("tagging"):
+		h.GetObjectTagging(w, r)
+	case query.Has("retention"):
+		h.GetObjectRetention(w, r)
+	case query.Has("legal-hold"):
+		h.GetObjectLegalHold(w, r)
+	case query.Has("uploadId"):
 		h.ListParts(w, r)
-		return
-	}
-	if query.Has("attributes") {
+	case query.Has("attributes"):
 		h.GetObjectAttributes(w, r)
-		return
+	default:
+		h.GetObject(w, r)
 	}
-	h.GetObject(w, r)
 }
 
 func (h *ObjectHandlers) DispatchObjectHead(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if hasUnsupportedObjectSubresource(query) ||
+		query.Has("tagging") || query.Has("retention") || query.Has("legal-hold") ||
 		query.Has("uploadId") || query.Has("attributes") ||
 		query.Has("uploads") || query.Has("restore") {
 		h.NotImplemented(w, r)
@@ -187,6 +213,21 @@ func (h *ObjectHandlers) DispatchObjectPut(w http.ResponseWriter, r *http.Reques
 	if hasUnsupportedObjectSubresource(query) ||
 		query.Has("uploads") || query.Has("attributes") || query.Has("restore") {
 		h.NotImplemented(w, r)
+		return
+	}
+	switch {
+	case query.Has("tagging"):
+		h.PutObjectTagging(w, r)
+		return
+	case query.Has("retention"):
+		h.PutObjectRetention(w, r)
+		return
+	case query.Has("legal-hold"):
+		h.PutObjectLegalHold(w, r)
+		return
+	}
+	if query.Has("versionId") {
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
 		return
 	}
 	if query.Has("uploadId") || query.Has("partNumber") {
@@ -203,8 +244,13 @@ func (h *ObjectHandlers) DispatchObjectPut(w http.ResponseWriter, r *http.Reques
 func (h *ObjectHandlers) DispatchObjectDelete(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if hasUnsupportedObjectSubresource(query) ||
+		query.Has("retention") || query.Has("legal-hold") ||
 		query.Has("uploads") || query.Has("attributes") || query.Has("restore") {
 		h.NotImplemented(w, r)
+		return
+	}
+	if query.Has("tagging") {
+		h.DeleteObjectTagging(w, r)
 		return
 	}
 	if query.Has("uploadId") {
@@ -241,7 +287,8 @@ func (h *ObjectHandlers) DispatchPut(w http.ResponseWriter, r *http.Request) {
 // DispatchPost routes POST requests to either CreateMultipartUpload or CompleteMultipartUpload.
 func (h *ObjectHandlers) DispatchPost(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	if hasUnsupportedObjectSubresource(q) || q.Has("attributes") {
+	if hasUnsupportedObjectSubresource(q) ||
+		q.Has("tagging") || q.Has("retention") || q.Has("legal-hold") || q.Has("attributes") {
 		h.NotImplemented(w, r)
 		return
 	}

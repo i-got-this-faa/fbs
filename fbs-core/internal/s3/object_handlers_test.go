@@ -91,6 +91,7 @@ func newObjectTestEnv(t *testing.T) objectTestEnv {
 	shareLinkRepo := metadata.NewShareLinkRepository(db)
 	handlers := &ObjectHandlers{
 		Lifecycle: metadata.NewLifecycleRepository(db, cache), OnlineTransitions: true,
+		Versions:         metadata.NewVersionRepository(db, cache),
 		Users:            userRepo,
 		Buckets:          bucketRepo,
 		Objects:          objectRepo,

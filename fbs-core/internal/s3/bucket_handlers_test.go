@@ -757,7 +757,7 @@ func TestCopyObjectErrors(t *testing.T) {
 		{"missing destination bucket", "/missing/dest.txt", env.bucket + "/source.txt", http.StatusNotFound, codeNoSuchBucket},
 		{"missing source bucket", "/" + env.bucket + "/dest.txt", "missing/source.txt", http.StatusNotFound, codeNoSuchBucket},
 		{"missing source key", "/" + env.bucket + "/dest.txt", env.bucket + "/missing.txt", http.StatusNotFound, codeNoSuchKey},
-		{"version id unsupported", "/" + env.bucket + "/dest.txt", env.bucket + "/source.txt?versionId=1", http.StatusNotImplemented, codeNotImplemented},
+		{"missing source version", "/" + env.bucket + "/dest.txt", env.bucket + "/source.txt?versionId=1", http.StatusNotFound, codeNoSuchVersion},
 		{"bad directive", "/" + env.bucket + "/dest.txt", env.bucket + "/source.txt", http.StatusBadRequest, codeInvalidRequest},
 	}
 	for _, tc := range cases {
