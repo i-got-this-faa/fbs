@@ -27,15 +27,18 @@ func ListAllObjects(ctx context.Context, repo metadata.ObjectRepository, bucketN
 }
 
 func DeleteObject(ctx context.Context, repo metadata.ObjectRepository, disk storage.DiskEngine, bucketName, key string) (*metadata.Object, bool, error) {
-	obj, err := repo.GetByKey(ctx, bucketName, key)
+	return DeleteObjectConditional(ctx, repo, disk, bucketName, key, "")
+}
+
+func DeleteObjectConditional(ctx context.Context, repo metadata.ObjectRepository, disk storage.DiskEngine, bucketName, key, ifMatch string) (*metadata.Object, bool, error) {
+	obj, err := repo.DeleteConditional(ctx, bucketName, key, ifMatch)
 	if errors.Is(err, metadata.ErrObjectNotFound) {
+		if ifMatch != "" {
+			return nil, false, err
+		}
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, err
-	}
-
-	if err := repo.Delete(ctx, bucketName, key); err != nil {
 		return nil, false, err
 	}
 

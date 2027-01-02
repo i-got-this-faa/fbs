@@ -10,3 +10,7 @@ import (
 func (h *ObjectHandlers) deleteObject(r *http.Request, bucketName, key string) (*metadata.Object, bool, error) {
 	return objectops.DeleteObject(r.Context(), h.Objects, h.Storage, bucketName, key)
 }
+
+func (h *ObjectHandlers) deleteObjectConditional(r *http.Request, bucketName, key, ifMatch string) (*metadata.Object, bool, error) {
+	return objectops.DeleteObjectConditional(r.Context(), h.Objects, h.Storage, bucketName, key, ifMatch)
+}

@@ -43,7 +43,7 @@ After authentication, each data-plane operation is authorized through a fixed ac
 | Head object | `HEAD /{bucket}/{key}` | Same metadata headers as GET without body, including response overrides. |
 | Get object attributes | `GET /{bucket}/{key}?attributes` | Returns requested object attributes as XML. |
 | Restore object | `POST /{bucket}/{key}?restore` | Requires `s3:RestoreObject` (or owner/admin). Restores a `GLACIER` archived object. See [Archive Restores](./archive-restores.md). |
-| Delete object | `DELETE /{bucket}/{key}` | Idempotent success for missing objects. |
+| Delete object | `DELETE /{bucket}/{key}` | Idempotent success for missing objects. Honors `If-Match` conditional deletes (`412 PreconditionFailed` on mismatch, `404 NoSuchKey` if absent). |
 | Copy object | `PUT /{bucket}/{key}` with `x-amz-copy-source` | Supports copy and content-type replacement via `x-amz-metadata-directive`. |
 
 PutObject, CopyObject, and CreateMultipartUpload accept `x-amz-storage-class`
@@ -173,12 +173,14 @@ When `delimiter` is present, keys are grouped into common prefixes at the first 
 
 ## Unsupported S3 Features
 
-The following features are not supported. Explicitly guarded subresources (`?acl`, `?cors`, and `?policy` on bucket GET/PUT/POST, `?cors`/`?policy` on bucket DELETE, and `?acl` on object GET/PUT) return `501 NotImplemented`. Other unguarded subresources (such as `?tagging` on objects, or `?acl` on object/bucket `DELETE`) can fall through to standard bucket or object handlers—do not probe unsupported operations against live data.
+Every unsupported S3 bucket or object subresource (such as `?tagging`, `?encryption`, `?versioning`, `?object-lock`, `?retention`, `?legal-hold`, `?acl`, `?cors`, `?policy`, `?website`, `?notification`, `?replication`, `?logging`, `?publicAccessBlock`, `?ownershipControls`, `?torrent`, and `?select`) returns `501 NotImplemented` across all HTTP methods instead of falling through to standard bucket or object handlers.
+
+Unsupported write and read headers (`x-amz-server-side-encryption*`, non-private `x-amz-acl` and `x-amz-grant-*`, `x-amz-tagging`, and `x-amz-object-lock-*`) also return `501 NotImplemented` until those features are implemented. Unconfigured virtual-hosted requests (such as `*.localhost` or subdomains of `FBS_PUBLIC_BASE_URL`) return `400 InvalidRequest` instead of routing to the wrong bucket.
 
 - ACL operations.
 - Bucket CORS and policy operations through S3 routes.
 - Bucket versioning (only the `ListObjectVersions` compatibility stub is provided).
-- Object version IDs in copy source.
-- Object Lock and object tagging.
+- Object version IDs in copy source or object requests.
+- Object Lock, object tagging, and server-side encryption.
 - Operations not listed above.
 

@@ -113,7 +113,7 @@ func buildListBucketV1Result(bucketName string, params listObjectsV1Params, entr
 	}
 
 	if result.IsTruncated {
-		result.NextMarker = encodeListValue(entries[len(entries)-1].cursor, params.encodingType)
+		result.NextMarker = encodeListValue(entries[len(entries)-1].value, params.encodingType)
 	}
 
 	for _, entry := range entries {

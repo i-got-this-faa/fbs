@@ -219,6 +219,22 @@ func (r *countingObjectRepository) Delete(_ context.Context, bucketName, key str
 	return nil
 }
 
+func (r *countingObjectRepository) DeleteConditional(_ context.Context, bucketName, key, ifMatch string) (*Object, error) {
+	mapKey := objectCacheMapKey(bucketName, key)
+	old, ok := r.objects[mapKey]
+	if !ok {
+		return nil, ErrObjectNotFound
+	}
+	if ifMatch != "" {
+		version := objectVersion{exists: true, etag: old.ETag, storagePath: old.StoragePath}
+		if err := checkWritePreconditions(version, ifMatch, ""); err != nil {
+			return nil, err
+		}
+	}
+	delete(r.objects, mapKey)
+	return cloneObject(&old), nil
+}
+
 func (r *countingObjectRepository) DeleteAllInBucket(_ context.Context, bucketName string) error {
 	for key, object := range r.objects {
 		if object.BucketName == bucketName {

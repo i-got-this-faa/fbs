@@ -44,7 +44,7 @@ This page compares how they differ in architecture, footprint, features, and lic
 - **No versioning, object lock, S3 ACLs, or S3 bucket/CORS routes.** `ListObjectVersions` returns current objects with `VersionId: "null"` for client compatibility, and overwrites replace the existing object. CORS is configured on the server; access is managed through the [Management API](./management-api.md). See [S3 API](./s3-api.md) for the full supported list.
 - **Plain HTTP only.** Put FBS behind a reverse proxy (Caddy, Nginx, Traefik) for TLS termination and set `FBS_PUBLIC_BASE_URL`. See [Reverse Proxy Notes](./operations.md#reverse-proxy-notes).
 
-> **Warning on unsupported S3 subresources:** Do not probe unsupported S3 object operations (such as `?tagging`) against live buckets—requests not explicitly handled by the router can fall through to standard `PUT`/`DELETE` object behavior.
+> **Unsupported S3 subresources:** Unsupported bucket and object subresources (such as `?tagging` or `?encryption`) return `501 NotImplemented` instead of mutating objects or buckets.
 
 ## Migrating From MinIO to FBS
 

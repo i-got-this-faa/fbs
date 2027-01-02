@@ -107,13 +107,14 @@ Avoid backing up only object files without SQLite metadata, because object keys,
 
 ## Startup Cleanup
 
-Every start reconciles the filesystem against metadata. It can delete:
+Every start reconciles the filesystem against SQLite metadata:
 
-- Non-multipart temporary files under `data/.tmp`.
-- Object backing files without matching metadata rows.
-- Multipart temp directories without matching upload rows.
+- Removes non-multipart temporary files under `data/.tmp`.
+- Moves object backing files without matching metadata rows into `data/.quarantine/<timestamp>/` and logs a warning with the count and path.
+- Refuses to start when 5 or more files (and at least 20% of on-disk backing files) look orphaned, protecting against restoring an older SQLite backup against newer files on disk. Set `FBS_ALLOW_ORPHAN_QUARANTINE=true` (or `--allow-orphan-quarantine`) only after verifying the database and data directory match.
+- Removes multipart temp directories without matching upload rows.
 
-This is expected. Do not put unrelated files under the configured data directory.
+Do not put unrelated files under the configured data directory.
 
 ## Troubleshooting
 

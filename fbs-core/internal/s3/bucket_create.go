@@ -20,6 +20,9 @@ type createBucketConfiguration struct {
 }
 
 func (h *ObjectHandlers) CreateBucket(w http.ResponseWriter, r *http.Request) {
+	if h.rejectUnsupportedWriteHeaders(w, r) {
+		return
+	}
 	bucketName := chiBucketParam(r)
 	if err := validateBucketName(bucketName); err != nil {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidBucketName, messageInvalidBucketName)

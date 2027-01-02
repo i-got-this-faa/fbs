@@ -38,12 +38,14 @@ func newRouter(cfg config.Config, logger *slog.Logger, app *app) http.Handler {
 		})
 		r.Group(func(s3Routes chi.Router) {
 			s3Routes.Use(appmiddleware.S3Headers)
+			s3Routes.Use(s3.RejectUnconfiguredVirtualHost(cfg.PublicBaseURL))
 			s3Routes.Use(auth.RequireAuthentication(app.authChain, s3AuthError))
 			s3.RegisterBucketRoutes(s3Routes, app.objects)
 			s3.RegisterObjectReadRoutes(s3Routes, app.objects)
 		})
 		r.Group(func(s3Routes chi.Router) {
 			s3Routes.Use(appmiddleware.S3Headers)
+			s3Routes.Use(s3.RejectUnconfiguredVirtualHost(cfg.PublicBaseURL))
 			s3Routes.Use(auth.RequireAuthentication(app.authChain, s3AuthError))
 			s3.RegisterObjectMutationRoutes(s3Routes, app.objects)
 		})

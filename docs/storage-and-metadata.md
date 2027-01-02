@@ -149,11 +149,13 @@ Bucket emptying and Management bucket deletion use the shared `objectops.EmptyBu
 At startup, storage reconciliation:
 
 - Removes non-multipart files under `.tmp`.
-- Walks bucket directories and deletes any backing file not referenced by object metadata.
+- Walks bucket directories (ignoring `.tmp` and `.quarantine`) and identifies backing files not referenced by object metadata.
+- Refuses to start without deleting or moving files when 5 or more files (and at least 20% of on-disk backing files) look orphaned, unless `FBS_ALLOW_ORPHAN_QUARANTINE=true` is set.
+- Moves remaining orphan backing files into `.quarantine/<timestamp>/` instead of deleting them, and logs the count and directory.
 - Prunes empty directories under bucket roots.
 - Removes multipart temp directories that do not have corresponding upload IDs in SQLite.
 
-This preserves the rule that SQLite metadata is the source of truth.
+This preserves SQLite metadata as the source of truth without silently destroying files after a mismatched backup restore.
 
 ## Multipart Storage
 

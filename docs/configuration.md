@@ -29,6 +29,7 @@ Configuration is loaded from environment variables and then overridden by comman
 | `FBS_DB_PATH` | `--db-path` | SQLite database path or SQLite `file:` URI. |
 | `FBS_DATA_DIR` | `--data-dir` | Object data root directory. |
 | `FBS_DEV` | `--dev` | Enables local-only auth bypass. |
+| `FBS_ALLOW_ORPHAN_QUARANTINE` | `--allow-orphan-quarantine` | Allows startup reconciliation to quarantine a large share of orphaned backing files instead of refusing to start. |
 | `FBS_PUBLIC_BASE_URL` | `--public-base-url` | External base URL used in setup responses and signed public URLs. |
 | `FBS_METADATA_CACHE_SIZE` | `--metadata-cache-size` | Metadata cache byte budget. Set `0` to disable repository cache wrappers. |
 | `FBS_S3_CACHE_CONTROL` | `--s3-cache-control` | `Cache-Control` header for authenticated S3 reads. |

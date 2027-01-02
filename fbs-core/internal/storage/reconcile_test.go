@@ -22,9 +22,9 @@ func TestReconcilePurgesTmp(t *testing.T) {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 
-	if err := eng.Reconcile(context.Background(), func(bucketName string) ([]string, error) {
+	if _, err := eng.Reconcile(context.Background(), func(bucketName string) ([]string, error) {
 		return nil, nil
-	}); err != nil {
+	}, ReconcileOptions{}); err != nil {
 		t.Fatalf("Reconcile() error = %v", err)
 	}
 
@@ -33,7 +33,7 @@ func TestReconcilePurgesTmp(t *testing.T) {
 	}
 }
 
-func TestReconcileRemovesOrphansAndKeepsKnownFiles(t *testing.T) {
+func TestReconcileQuarantinesOrphansAndKeepsKnownFiles(t *testing.T) {
 	t.Parallel()
 
 	eng, err := New(t.TempDir())
@@ -45,27 +45,109 @@ func TestReconcileRemovesOrphansAndKeepsKnownFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Write keep error = %v", err)
 	}
-	orphanPath, _, err := eng.Write(context.Background(), "docs", "nested/orphan.txt", strings.NewReader("orphan"))
+	orphanPath, _, err := eng.Write(context.Background(), "docs", "nested/orphan.txt", strings.NewReader("orphan-payload"))
 	if err != nil {
 		t.Fatalf("Write orphan error = %v", err)
 	}
 
-	if err := eng.Reconcile(context.Background(), func(bucketName string) ([]string, error) {
+	report, err := eng.Reconcile(context.Background(), func(bucketName string) ([]string, error) {
 		if bucketName != "docs" {
 			return nil, nil
 		}
 		return []string{keptPath}, nil
-	}); err != nil {
+	}, ReconcileOptions{})
+	if err != nil {
 		t.Fatalf("Reconcile() error = %v", err)
+	}
+	if report.Quarantined != 1 || report.QuarantineDir == "" {
+		t.Fatalf("report = %+v, want 1 quarantined file with dir", report)
 	}
 
 	keptFullPath := filepath.Join(eng.dataDir, keptPath)
 	orphanFullPath := filepath.Join(eng.dataDir, orphanPath)
+	quarantinedPath := filepath.Join(eng.dataDir, report.QuarantineDir, orphanPath)
 	if _, err := os.Stat(keptFullPath); err != nil {
 		t.Fatalf("kept file stat error = %v", err)
 	}
 	if _, err := os.Stat(orphanFullPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("orphan file stat error = %v, want %v", err, os.ErrNotExist)
+	}
+	got, err := os.ReadFile(quarantinedPath)
+	if err != nil {
+		t.Fatalf("read quarantined orphan error = %v", err)
+	}
+	if string(got) != "orphan-payload" {
+		t.Fatalf("quarantined bytes = %q, want orphan-payload", string(got))
+	}
+
+	// Second reconcile must leave .quarantine untouched and report 0 new orphans.
+	second, err := eng.Reconcile(context.Background(), func(bucketName string) ([]string, error) {
+		if bucketName != "docs" {
+			return nil, nil
+		}
+		return []string{keptPath}, nil
+	}, ReconcileOptions{})
+	if err != nil {
+		t.Fatalf("second Reconcile() error = %v", err)
+	}
+	if second.Quarantined != 0 {
+		t.Fatalf("second report.Quarantined = %d, want 0", second.Quarantined)
+	}
+	if _, err := os.Stat(quarantinedPath); err != nil {
+		t.Fatalf("quarantined file disappeared on second reconcile: %v", err)
+	}
+}
+
+func TestReconcileBlocksMassOrphanRestoreWithoutOverride(t *testing.T) {
+	t.Parallel()
+
+	eng, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	knownPath, _, err := eng.Write(context.Background(), "docs", "monday.txt", strings.NewReader("monday"))
+	if err != nil {
+		t.Fatalf("Write known error = %v", err)
+	}
+	var orphanPaths []string
+	for i := range 5 {
+		p, _, err := eng.Write(context.Background(), "docs", "tuesday-"+string(rune('a'+i))+".txt", strings.NewReader("tuesday"))
+		if err != nil {
+			t.Fatalf("Write orphan %d error = %v", i, err)
+		}
+		orphanPaths = append(orphanPaths, p)
+	}
+
+	knownFn := func(bucketName string) ([]string, error) {
+		if bucketName == "docs" {
+			return []string{knownPath}, nil
+		}
+		return nil, nil
+	}
+
+	_, err = eng.Reconcile(context.Background(), knownFn, ReconcileOptions{})
+	if !errors.Is(err, ErrMassOrphanDetected) {
+		t.Fatalf("Reconcile() error = %v, want ErrMassOrphanDetected", err)
+	}
+	// Every Tuesday file must remain in place after the blocked startup.
+	for _, p := range orphanPaths {
+		if _, statErr := os.Stat(filepath.Join(eng.dataDir, p)); statErr != nil {
+			t.Fatalf("orphan %q was modified despite blocked reconcile: %v", p, statErr)
+		}
+	}
+
+	report, err := eng.Reconcile(context.Background(), knownFn, ReconcileOptions{AllowMassQuarantine: true})
+	if err != nil {
+		t.Fatalf("Reconcile(AllowMassQuarantine=true) error = %v", err)
+	}
+	if report.Quarantined != 5 {
+		t.Fatalf("report.Quarantined = %d, want 5", report.Quarantined)
+	}
+	for _, p := range orphanPaths {
+		if _, statErr := os.Stat(filepath.Join(eng.dataDir, report.QuarantineDir, p)); statErr != nil {
+			t.Fatalf("orphan %q missing from quarantine: %v", p, statErr)
+		}
 	}
 }
 
@@ -80,9 +162,9 @@ func TestReconcileCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err = eng.Reconcile(ctx, func(bucketName string) ([]string, error) {
+	_, err = eng.Reconcile(ctx, func(bucketName string) ([]string, error) {
 		return nil, nil
-	})
+	}, ReconcileOptions{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Reconcile() error = %v, want %v", err, context.Canceled)
 	}
@@ -180,7 +262,7 @@ func TestReconcilePreservesPublishedArchiveRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err = eng.Reconcile(t.Context(), func(string) ([]string, error) { return nil, nil }); err != nil {
+	if _, err = eng.Reconcile(t.Context(), func(string) ([]string, error) { return nil, nil }, ReconcileOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = os.Stat(published); err != nil {

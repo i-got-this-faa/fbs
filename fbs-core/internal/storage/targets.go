@@ -174,7 +174,7 @@ func (d *targetDisk) Delete(c context.Context, p string) error {
 	}
 	return disk.Delete(c, p)
 }
-func (d *targetDisk) Reconcile(c context.Context, known func(string) ([]string, error)) error {
+func (d *targetDisk) Reconcile(c context.Context, known func(string) ([]string, error), opts ReconcileOptions) (ReconcileReport, error) {
 	engines := map[string]*engine{"": d.DiskEngine.(*engine)}
 	for id, disk := range d.targets {
 		engines[id] = disk
@@ -184,16 +184,16 @@ func (d *targetDisk) Reconcile(c context.Context, known func(string) ([]string, 
 	for id, disk := range engines {
 		root, err := disk.openRoot()
 		if err != nil {
-			return err
+			return ReconcileReport{}, err
 		}
 		defer root.Close()
 		info, err := root.Stat(".")
 		if err != nil {
-			return err
+			return ReconcileReport{}, err
 		}
 		for other, seen := range infos {
 			if os.SameFile(info, seen) {
-				return fmt.Errorf("storage targets %q and %q use the same backing directory", other, id)
+				return ReconcileReport{}, fmt.Errorf("storage targets %q and %q use the same backing directory", other, id)
 			}
 		}
 		roots[id], infos[id] = root, info
@@ -223,12 +223,12 @@ func (d *targetDisk) Reconcile(c context.Context, known func(string) ([]string, 
 				}
 				return nil
 			}); err != nil {
-				return err
+				return ReconcileReport{}, err
 			}
 		}
 	}
 	// Reconcile through the verified handles rather than reopening the paths.
-	run := func(id string, root *os.Root) error {
+	run := func(id string, root *os.Root) (ReconcileReport, error) {
 		return reconcileRoot(c, root, func(bucket string) ([]string, error) {
 			paths, e := known(bucket)
 			if e != nil {
@@ -245,18 +245,24 @@ func (d *targetDisk) Reconcile(c context.Context, known func(string) ([]string, 
 				}
 			}
 			return out, nil
-		})
+		}, opts)
 	}
-	if e := run("", roots[""]); e != nil {
-		return e
+	total, e := run("", roots[""])
+	if e != nil {
+		return total, e
 	}
 	for id, root := range roots {
 		if id == "" {
 			continue
 		}
-		if e := run(id, root); e != nil {
-			return e
+		rep, e := run(id, root)
+		total.Quarantined += rep.Quarantined
+		if total.QuarantineDir == "" && rep.QuarantineDir != "" {
+			total.QuarantineDir = rep.QuarantineDir
+		}
+		if e != nil {
+			return total, e
 		}
 	}
-	return nil
+	return total, nil
 }

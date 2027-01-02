@@ -9,17 +9,29 @@ import (
 )
 
 const (
-	defaultDataDir     = "./data"
-	tempDirectory      = ".tmp"
-	multipartDirectory = tempDirectory + "/multipart"
+	defaultDataDir      = "./data"
+	tempDirectory       = ".tmp"
+	quarantineDirectory = ".quarantine"
+	multipartDirectory  = tempDirectory + "/multipart"
 )
+
+// ReconcileOptions controls orphan handling during startup reconciliation.
+type ReconcileOptions struct {
+	AllowMassQuarantine bool
+}
+
+// ReconcileReport summarizes files moved to quarantine during reconciliation.
+type ReconcileReport struct {
+	Quarantined   int
+	QuarantineDir string
+}
 
 type DiskEngine interface {
 	Write(ctx context.Context, bucketName, key string, r io.Reader) (storagePath string, size int64, err error)
 	Read(ctx context.Context, storagePath string) (io.ReadCloser, error)
 	Open(ctx context.Context, storagePath string) (*os.File, error)
 	Delete(ctx context.Context, storagePath string) error
-	Reconcile(ctx context.Context, knownObjects func(bucketName string) ([]string, error)) error
+	Reconcile(ctx context.Context, knownObjects func(bucketName string) ([]string, error), opts ReconcileOptions) (ReconcileReport, error)
 	StoragePath(bucketName, key string) string
 	WritePart(ctx context.Context, uploadID string, partNumber int, r io.Reader) (storagePath string, size int64, err error)
 	AssembleParts(ctx context.Context, bucketName, key string, partPaths []string) (storagePath string, size int64, err error)
