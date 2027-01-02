@@ -280,6 +280,10 @@ export interface ObjectMetadata {
 	objectLockMode?: 'GOVERNANCE' | 'COMPLIANCE';
 	objectLockRetainUntilDate?: string;
 	objectLockLegalHold?: 'ON' | 'OFF';
+	serverSideEncryption?: string;
+	sseCustomerAlgorithm?: string;
+	sseCustomerKeyMd5?: string;
+	replicationStatus?: string;
 	checksums?: ObjectChecksums;
 	userMetadata?: Record<string, string>;
 	lastModified: string;
@@ -322,6 +326,16 @@ export type BucketObjectOwnership =
 	| 'BucketOwnerEnforced'
 	| 'BucketOwnerPreferred'
 	| 'ObjectWriter';
+
+export interface BucketWebsiteConfig {
+	indexDocumentSuffix: string;
+	errorDocumentKey?: string;
+}
+
+export interface BucketLoggingConfig {
+	targetBucket: string;
+	targetPrefix: string;
+}
 
 // ── Resource Grants (mini-IAM) ──────────────────────────────────────────────
 export const GRANT_ACTIONS = [
@@ -458,4 +472,18 @@ export interface FbsClient {
 	getBucketCorsXml(bucket: string): Promise<string | null>;
 	putBucketCorsXml(bucket: string, xml: string): Promise<void>;
 	deleteBucketCors(bucket: string): Promise<void>;
+	// Encryption, notifications, website, logging, replication
+	getBucketEncryption(bucket: string): Promise<string | null>;
+	putBucketEncryption(bucket: string, algorithm: 'AES256'): Promise<void>;
+	deleteBucketEncryption(bucket: string): Promise<void>;
+	getBucketNotificationXml(bucket: string): Promise<string | null>;
+	putBucketNotificationXml(bucket: string, xml: string): Promise<void>;
+	getBucketWebsite(bucket: string): Promise<BucketWebsiteConfig | null>;
+	putBucketWebsite(bucket: string, config: BucketWebsiteConfig): Promise<void>;
+	deleteBucketWebsite(bucket: string): Promise<void>;
+	getBucketLogging(bucket: string): Promise<BucketLoggingConfig | null>;
+	putBucketLogging(bucket: string, config: BucketLoggingConfig | null): Promise<void>;
+	getBucketReplicationXml(bucket: string): Promise<string | null>;
+	putBucketReplicationXml(bucket: string, xml: string): Promise<void>;
+	deleteBucketReplication(bucket: string): Promise<void>;
 }

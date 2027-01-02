@@ -51,7 +51,8 @@ const objectVersionSelectColumns = `id, bucket_name, key, version_id, is_latest,
 	size, etag, content_type, content_encoding, content_disposition, content_language, cache_control, expires,
 	storage_path, storage_class, is_multipart, parts_count, parts_json,
 	checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256,
-	user_metadata, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json, created_at, updated_at`
+	user_metadata, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json,
+	sse_algorithm, sse_key_md5, sse_encrypted_dek, replication_status, created_at, updated_at`
 
 func scanObjectVersion(row rowScanner) (*Object, error) {
 	var o Object
@@ -64,7 +65,8 @@ func scanObjectVersion(row rowScanner) (*Object, error) {
 		&o.Size, &o.ETag, &o.ContentType, &o.ContentEncoding, &o.ContentDisposition, &o.ContentLanguage, &o.CacheControl, &o.Expires,
 		&o.StoragePath, &o.StorageClass, &o.IsMultipart, &o.PartsCount, &partsStr,
 		&csCRC32, &csCRC32C, &csCRC64NVME, &csSHA1, &csSHA256,
-		&metaStr, &tagsStr, &o.RetentionMode, &o.RetainUntilDate, &o.LegalHoldStatus, &o.ACLJSON, &createdAt, &updatedAt,
+		&metaStr, &tagsStr, &o.RetentionMode, &o.RetainUntilDate, &o.LegalHoldStatus, &o.ACLJSON,
+		&o.SSEAlgorithm, &o.SSEKeyMD5, &o.SSEEncryptedDEK, &o.ReplicationStatus, &createdAt, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrObjectNotFound
@@ -85,13 +87,15 @@ func insertObjectVersion(ctx context.Context, db execer, obj *Object) error {
 			size, etag, content_type, content_encoding, content_disposition, content_language, cache_control, expires,
 			storage_path, storage_class, is_multipart, parts_count, parts_json,
 			checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256,
-			user_metadata, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json, created_at, updated_at
+			user_metadata, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json,
+			sse_algorithm, sse_key_md5, sse_encrypted_dek, replication_status, created_at, updated_at
 		) VALUES (
 			?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?
+			?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?
 		)
 		ON CONFLICT(bucket_name, key, version_id) DO UPDATE SET
 			id = excluded.id,
@@ -121,6 +125,10 @@ func insertObjectVersion(ctx context.Context, db execer, obj *Object) error {
 			retain_until_date = excluded.retain_until_date,
 			legal_hold_status = excluded.legal_hold_status,
 			acl_json = excluded.acl_json,
+			sse_algorithm = excluded.sse_algorithm,
+			sse_key_md5 = excluded.sse_key_md5,
+			sse_encrypted_dek = excluded.sse_encrypted_dek,
+			replication_status = excluded.replication_status,
 			created_at = excluded.created_at,
 			updated_at = excluded.updated_at`
 
@@ -162,7 +170,8 @@ func insertObjectVersion(ctx context.Context, db execer, obj *Object) error {
 		obj.Size, obj.ETag, obj.ContentType, obj.ContentEncoding, obj.ContentDisposition, obj.ContentLanguage, obj.CacheControl, obj.Expires,
 		obj.StoragePath, obj.EffectiveStorageClass(), obj.IsMultipart, obj.PartsCount, partsStr,
 		nullify(obj.ChecksumCRC32), nullify(obj.ChecksumCRC32C), nullify(obj.ChecksumCRC64NVME), nullify(obj.ChecksumSHA1), nullify(obj.ChecksumSHA256),
-		metaStr, tagsStr, obj.RetentionMode, obj.RetainUntilDate, obj.LegalHoldStatus, obj.ACLJSON, obj.CreatedAt.UTC(), obj.UpdatedAt.UTC(),
+		metaStr, tagsStr, obj.RetentionMode, obj.RetainUntilDate, obj.LegalHoldStatus, obj.ACLJSON,
+		obj.SSEAlgorithm, obj.SSEKeyMD5, obj.SSEEncryptedDEK, obj.ReplicationStatus, obj.CreatedAt.UTC(), obj.UpdatedAt.UTC(),
 	)
 	return err
 }
@@ -850,6 +859,33 @@ func (r *VersionRepository) UpdateObjectACL(ctx context.Context, bucketName, key
 		return "", err
 	}
 	return effectiveVID, nil
+}
+
+// UpdateReplicationStatus records the replication status (PENDING, COMPLETED,
+// FAILED, REPLICA) on a specific object version and the live objects row if latest.
+func (r *VersionRepository) UpdateReplicationStatus(ctx context.Context, bucketName, key, versionID, status string) error {
+	defer r.cache.evictObject(bucketName, key)
+
+	tx, err := beginImmediate(ctx, r.db)
+	if err != nil {
+		return err
+	}
+	defer tx.close()
+
+	target, err := loadTargetForUpdate(ctx, tx, bucketName, key, versionID)
+	if err != nil {
+		return err
+	}
+	effectiveVID := target.EffectiveVersionID()
+	if _, err := tx.ExecContext(ctx, `UPDATE object_versions SET replication_status = ? WHERE bucket_name = ? AND key = ? AND version_id = ?`, status, bucketName, key, effectiveVID); err != nil {
+		return err
+	}
+	if target.IsLatest && !target.IsDeleteMarker {
+		if _, err := tx.ExecContext(ctx, `UPDATE objects SET replication_status = ? WHERE bucket_name = ? AND key = ?`, status, bucketName, key); err != nil {
+			return err
+		}
+	}
+	return tx.commit(ctx)
 }
 
 func loadTargetForUpdate(ctx context.Context, tx *immediateTransaction, bucketName, key, versionID string) (*Object, error) {

@@ -3,9 +3,11 @@ import type {
 	ActivityItem,
 	Bucket,
 	BucketLocation,
+	BucketLoggingConfig,
 	BucketObjectLockConfig,
 	BucketObjectOwnership,
 	BucketVersioningStatus,
+	BucketWebsiteConfig,
 	CopyObjectRequest,
 	CopyObjectResult,
 	CreateKeyRequest,
@@ -290,6 +292,11 @@ export class MockFbsClient implements FbsClient {
 	private bucketPublicAccessBlock = new Map<string, PublicAccessBlockConfig>();
 	private bucketOwnership = new Map<string, BucketObjectOwnership>();
 	private bucketCors = new Map<string, string>();
+	private bucketEncryption = new Map<string, string>();
+	private bucketNotifications = new Map<string, string>();
+	private bucketWebsites = new Map<string, BucketWebsiteConfig>();
+	private bucketLogging = new Map<string, BucketLoggingConfig>();
+	private bucketReplication = new Map<string, string>();
 	private grants: BucketGrant[] = [
 		{
 			id: 'gnt_001',
@@ -936,6 +943,79 @@ export class MockFbsClient implements FbsClient {
 	async deleteBucketCors(bucket: string): Promise<void> {
 		await delay(80);
 		this.bucketCors.delete(bucket);
+	}
+
+	async getBucketEncryption(bucket: string): Promise<string | null> {
+		await delay(80);
+		return this.bucketEncryption.get(bucket) ?? null;
+	}
+
+	async putBucketEncryption(bucket: string, algorithm: 'AES256'): Promise<void> {
+		await delay(80);
+		this.bucketEncryption.set(bucket, algorithm);
+	}
+
+	async deleteBucketEncryption(bucket: string): Promise<void> {
+		await delay(80);
+		this.bucketEncryption.delete(bucket);
+	}
+
+	async getBucketNotificationXml(bucket: string): Promise<string | null> {
+		await delay(80);
+		return this.bucketNotifications.get(bucket) ?? null;
+	}
+
+	async putBucketNotificationXml(bucket: string, xml: string): Promise<void> {
+		await delay(80);
+		if (!xml.trim()) {
+			this.bucketNotifications.delete(bucket);
+		} else {
+			this.bucketNotifications.set(bucket, xml);
+		}
+	}
+
+	async getBucketWebsite(bucket: string): Promise<BucketWebsiteConfig | null> {
+		await delay(80);
+		return structuredClone(this.bucketWebsites.get(bucket) ?? null);
+	}
+
+	async putBucketWebsite(bucket: string, config: BucketWebsiteConfig): Promise<void> {
+		await delay(80);
+		this.bucketWebsites.set(bucket, { ...config });
+	}
+
+	async deleteBucketWebsite(bucket: string): Promise<void> {
+		await delay(80);
+		this.bucketWebsites.delete(bucket);
+	}
+
+	async getBucketLogging(bucket: string): Promise<BucketLoggingConfig | null> {
+		await delay(80);
+		return structuredClone(this.bucketLogging.get(bucket) ?? null);
+	}
+
+	async putBucketLogging(bucket: string, config: BucketLoggingConfig | null): Promise<void> {
+		await delay(80);
+		if (!config || !config.targetBucket.trim()) {
+			this.bucketLogging.delete(bucket);
+		} else {
+			this.bucketLogging.set(bucket, { ...config });
+		}
+	}
+
+	async getBucketReplicationXml(bucket: string): Promise<string | null> {
+		await delay(80);
+		return this.bucketReplication.get(bucket) ?? null;
+	}
+
+	async putBucketReplicationXml(bucket: string, xml: string): Promise<void> {
+		await delay(80);
+		this.bucketReplication.set(bucket, xml);
+	}
+
+	async deleteBucketReplication(bucket: string): Promise<void> {
+		await delay(80);
+		this.bucketReplication.delete(bucket);
 	}
 
 	private summarizeBucket(bucket: Bucket): Bucket {

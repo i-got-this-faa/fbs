@@ -15,6 +15,7 @@ import (
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/archive"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3crypto"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
@@ -85,7 +86,36 @@ func (h *ObjectHandlers) UploadPart(w http.ResponseWriter, r *http.Request) {
 		bodyReader = chunked
 	}
 
-	storagePath, size, err := store.WritePart(r.Context(), uploadID, partNumber, pipeline.Reader(bodyReader))
+	var partSSECKey []byte
+	if upload.SSEKeyMD5 != "" {
+		rawKey, keyMD5, hasSSEC, ssecErr := parseSSECHeaders(
+			r,
+			"x-amz-server-side-encryption-customer-algorithm",
+			"x-amz-server-side-encryption-customer-key",
+			"x-amz-server-side-encryption-customer-key-md5",
+		)
+		if ssecErr != "" {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, ssecErr)
+			return
+		}
+		if !hasSSEC || keyMD5 != upload.SSEKeyMD5 {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, "SSE-C key for UploadPart must match the key provided at CreateMultipartUpload.")
+			return
+		}
+		partSSECKey = rawKey
+	}
+
+	counted := &byteCountReader{r: pipeline.Reader(bodyReader)}
+	var partStream io.Reader = counted
+	if len(partSSECKey) > 0 {
+		partStream, err = s3crypto.NewEncryptReader(counted, partSSECKey)
+		if err != nil {
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return
+		}
+	}
+
+	storagePath, _, err := store.WritePart(r.Context(), uploadID, partNumber, partStream)
 	if err != nil {
 		if errors.Is(err, errChunkSignatureFailed) {
 			WriteS3Error(w, r, http.StatusForbidden, codeSignatureDoesNotMatch, "The request signature we calculated does not match the signature you provided.")
@@ -98,6 +128,7 @@ func (h *ObjectHandlers) UploadPart(w http.ResponseWriter, r *http.Request) {
 		h.writeStorageMutationError(w, r, err, bucketName, key, "")
 		return
 	}
+	size := counted.n
 	var trailers http.Header
 	if chunked != nil {
 		trailers = chunked.Trailers()
@@ -131,6 +162,12 @@ func (h *ObjectHandlers) UploadPart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("ETag", quoteETag(part.ETag))
+	if upload.SSEKeyMD5 != "" {
+		w.Header().Set("x-amz-server-side-encryption-customer-algorithm", upload.SSEAlgorithm)
+		w.Header().Set("x-amz-server-side-encryption-customer-key-md5", upload.SSEKeyMD5)
+	} else if upload.SSEEncryptedDEK != "" {
+		w.Header().Set("x-amz-server-side-encryption", upload.SSEAlgorithm)
+	}
 	for _, header := range partChecksumHeaders {
 		if value := checksums[header]; value != "" {
 			w.Header().Set(header, value)
@@ -193,15 +230,41 @@ func (h *ObjectHandlers) UploadPartCopy(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	var partSSECKey []byte
+	if upload.SSEKeyMD5 != "" {
+		rawKey, keyMD5, hasSSEC, ssecErr := parseSSECHeaders(
+			r,
+			"x-amz-server-side-encryption-customer-algorithm",
+			"x-amz-server-side-encryption-customer-key",
+			"x-amz-server-side-encryption-customer-key-md5",
+		)
+		if ssecErr != "" || !hasSSEC || keyMD5 != upload.SSEKeyMD5 {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, "SSE-C key for UploadPartCopy must match CreateMultipartUpload.")
+			return
+		}
+		partSSECKey = rawKey
+	}
+
 	// UploadPartCopy has no request body, so Content-MD5 and payload checksum
 	// headers (computed by SDKs over the empty body) must not be checked
 	// against the source data. The ETag is the MD5 of the copied bytes.
 	md5Hash := md5.New()
-	storagePath, size, err := store.WritePart(r.Context(), uploadID, partNumber, io.TeeReader(sourceReader, md5Hash))
+	counted := &byteCountReader{r: io.TeeReader(sourceReader, md5Hash)}
+	var partStream io.Reader = counted
+	if len(partSSECKey) > 0 {
+		var encErr error
+		partStream, encErr = s3crypto.NewEncryptReader(counted, partSSECKey)
+		if encErr != nil {
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return
+		}
+	}
+	storagePath, _, err := store.WritePart(r.Context(), uploadID, partNumber, partStream)
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, bucketName, key, "")
 		return
 	}
+	size := counted.n
 
 	part := &metadata.MultipartPart{
 		UploadID:    uploadID,
@@ -274,8 +337,17 @@ func (h *ObjectHandlers) openCopySource(w http.ResponseWriter, r *http.Request, 
 		return nil, nil, false
 	}
 
-	sourceFile, err := h.openStoredObject(r.Context(), sourceObject)
+	srcKey, ok := h.resolveReadEncryptionKey(w, r, sourceObject, true)
+	if !ok {
+		return nil, nil, false
+	}
+
+	sourceFile, err := h.openDecryptedObject(r.Context(), sourceObject, srcKey)
 	if err != nil {
+		if isDecryptAuthError(err) {
+			WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, messageAccessDenied)
+			return nil, nil, false
+		}
 		if errors.Is(err, archive.ErrUnavailable) {
 			writeInvalidArchiveState(w, r)
 			return nil, nil, false

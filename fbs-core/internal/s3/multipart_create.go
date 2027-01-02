@@ -61,6 +61,10 @@ func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	enc, ok := h.parseWriteEncryption(w, r, bucket)
+	if !ok {
+		return
+	}
 
 	upload := &metadata.MultipartUpload{
 		ID:                 h.newID(),
@@ -83,6 +87,9 @@ func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Re
 		RetainUntilDate:    lockHeaders.retainUntilDate,
 		LegalHoldStatus:    lockHeaders.legalHoldStatus,
 		ACLJSON:            aclJSON,
+		SSEAlgorithm:       enc.algorithm,
+		SSEKeyMD5:          enc.keyMD5,
+		SSEEncryptedDEK:    enc.encryptedDEK,
 	}
 	if err := h.MultipartUploads.Create(r.Context(), upload); err != nil {
 		h.logError("create multipart upload", err, bucketName, key, "")
@@ -91,6 +98,7 @@ func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Re
 	}
 
 	w.Header().Set("Content-Type", "application/xml")
+	setEncryptionWriteResponseHeaders(w, enc)
 	if checksumAlgo != "" {
 		w.Header().Set("x-amz-checksum-algorithm", checksumAlgo)
 	}

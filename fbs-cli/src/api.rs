@@ -22,6 +22,7 @@ pub struct ObjectHeaders {
     pub content_language: Option<String>,
     pub user_metadata: Vec<(String, String)>,
     pub tags: Vec<(String, String)>,
+    pub sse: Option<String>,
 }
 
 pub struct FbsClient {
@@ -494,6 +495,9 @@ fn apply_object_headers<B>(
     }
     if !headers.tags.is_empty() {
         req = req.header("x-amz-tagging", &encode_tagging_header(&headers.tags));
+    }
+    if let Some(ref sse) = headers.sse {
+        req = req.header("x-amz-server-side-encryption", sse);
     }
     req
 }

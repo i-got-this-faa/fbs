@@ -1,8 +1,10 @@
 import type {
 	BucketLocation,
+	BucketLoggingConfig,
 	BucketObjectLockConfig,
 	BucketObjectOwnership,
 	BucketVersioningStatus,
+	BucketWebsiteConfig,
 	CopyObjectResult,
 	DeleteObjectsResult,
 	ObjectListing,
@@ -276,6 +278,46 @@ export function buildOwnershipControlsXml(
 	ownership: 'BucketOwnerEnforced' | 'BucketOwnerPreferred' | 'ObjectWriter'
 ): string {
 	return `<OwnershipControls xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ObjectOwnership>${ownership}</ObjectOwnership></Rule></OwnershipControls>`;
+}
+
+export function parseBucketEncryption(xml: string): string | null {
+	const doc = parseXml(xml);
+	const alg = getTextContent(doc, 'SSEAlgorithm')?.trim();
+	return alg || null;
+}
+
+export function buildBucketEncryptionXml(algorithm: 'AES256'): string {
+	return `<ServerSideEncryptionConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ApplyServerSideEncryptionByDefault><SSEAlgorithm>${algorithm}</SSEAlgorithm></ApplyServerSideEncryptionByDefault></Rule></ServerSideEncryptionConfiguration>`;
+}
+
+export function parseBucketWebsite(xml: string): BucketWebsiteConfig | null {
+	const doc = parseXml(xml);
+	const suffix = getTextContent(doc, 'IndexDocument > Suffix')?.trim();
+	if (!suffix) return null;
+	const errorKey = getTextContent(doc, 'ErrorDocument > Key')?.trim() || undefined;
+	return { indexDocumentSuffix: suffix, errorDocumentKey: errorKey };
+}
+
+export function buildBucketWebsiteXml(config: BucketWebsiteConfig): string {
+	const errXml = config.errorDocumentKey
+		? `<ErrorDocument><Key>${escapeXml(config.errorDocumentKey)}</Key></ErrorDocument>`
+		: '';
+	return `<WebsiteConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IndexDocument><Suffix>${escapeXml(config.indexDocumentSuffix)}</Suffix></IndexDocument>${errXml}</WebsiteConfiguration>`;
+}
+
+export function parseBucketLogging(xml: string): BucketLoggingConfig | null {
+	const doc = parseXml(xml);
+	const targetBucket = getTextContent(doc, 'LoggingEnabled > TargetBucket')?.trim();
+	if (!targetBucket) return null;
+	const targetPrefix = getTextContent(doc, 'LoggingEnabled > TargetPrefix') ?? '';
+	return { targetBucket, targetPrefix };
+}
+
+export function buildBucketLoggingXml(config: BucketLoggingConfig | null): string {
+	if (!config || !config.targetBucket.trim()) {
+		return `<BucketLoggingStatus xmlns="http://s3.amazonaws.com/doc/2006-03-01/"/>`;
+	}
+	return `<BucketLoggingStatus xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LoggingEnabled><TargetBucket>${escapeXml(config.targetBucket.trim())}</TargetBucket><TargetPrefix>${escapeXml(config.targetPrefix)}</TargetPrefix></LoggingEnabled></BucketLoggingStatus>`;
 }
 
 function parseXml(xml: string): Document {

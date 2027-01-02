@@ -3,12 +3,14 @@ package s3
 import (
 	"encoding/xml"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3crypto"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
@@ -108,16 +110,28 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	srcKey, ok := h.resolveReadEncryptionKey(w, r, sourceObject, true)
+	if !ok {
+		return
+	}
+	destEnc, ok := h.parseWriteEncryption(w, r, bucket)
+	if !ok {
+		return
+	}
 
 	if source.bucketName == destinationBucket && source.key == destinationKey && source.versionID == "" &&
 		(directive == "" || directive == "COPY") && (taggingDirective == "" || taggingDirective == "COPY") &&
-		class == sourceObject.EffectiveStorageClass() {
+		class == sourceObject.EffectiveStorageClass() && destEnc.algorithm == "" {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, "This copy request is illegal because it is trying to copy an object to itself without changing the object's metadata or storage class.")
 		return
 	}
 
-	sourceFile, err := h.openStoredObject(r.Context(), sourceObject)
+	sourceFile, err := h.openDecryptedObject(r.Context(), sourceObject, srcKey)
 	if err != nil {
+		if isDecryptAuthError(err) {
+			WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, messageAccessDenied)
+			return
+		}
 		mapAuthenticatedStorageReadError(w, r, h, err, sourceObject)
 		return
 	}
@@ -129,11 +143,23 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	storagePath, size, err := storage.WriteForClass(r.Context(), h.Storage, class, destinationBucket, destinationKey, sourceFile)
+	counted := &byteCountReader{r: sourceFile}
+	var writeStream io.Reader = counted
+	if len(destEnc.rawKey) > 0 {
+		writeStream, err = s3crypto.NewEncryptReader(counted, destEnc.rawKey)
+		if err != nil {
+			h.logError("init copy encryption", err, destinationBucket, destinationKey, "")
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return
+		}
+	}
+
+	storagePath, _, err := storage.WriteForClass(r.Context(), h.Storage, class, destinationBucket, destinationKey, writeStream)
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, destinationBucket, destinationKey, "")
 		return
 	}
+	size := counted.n
 
 	now := h.now()
 
@@ -190,6 +216,12 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		RetainUntilDate:    lockHeaders.retainUntilDate,
 		LegalHoldStatus:    lockHeaders.legalHoldStatus,
 		ACLJSON:            aclJSON,
+		SSEAlgorithm:       destEnc.algorithm,
+		SSEKeyMD5:          destEnc.keyMD5,
+		SSEEncryptedDEK:    destEnc.encryptedDEK,
+	}
+	if bucket.VersioningStatus == metadata.VersioningEnabled && len(matchingReplicationRules(bucket, destinationKey)) > 0 {
+		destinationObject.ReplicationStatus = replicationStatusPending
 	}
 	var replacedPath string
 	if h.Versions != nil && bucket.VersioningStatus != "" {
@@ -204,6 +236,8 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.recordActivity(r, metadata.ActivityCopyObject, destinationBucket, destinationKey, size, destinationObject.ETag)
+	h.emitBucketNotification(bucket, "s3:ObjectCreated:Copy", destinationObject)
+	h.triggerReplication(bucket, destinationObject)
 
 	if replacedPath != "" && replacedPath != storagePath {
 		h.deleteStoredFile(replacedPath, "delete old object backing file after copy", destinationBucket, destinationKey)
@@ -211,6 +245,7 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/xml")
 	w.Header().Set("ETag", quoteETag(destinationObject.ETag))
+	setEncryptionWriteResponseHeaders(w, destEnc)
 	if sourceBucket.VersioningStatus != "" {
 		w.Header().Set("x-amz-copy-source-version-id", sourceObject.EffectiveVersionID())
 	}

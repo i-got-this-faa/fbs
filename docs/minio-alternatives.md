@@ -21,14 +21,14 @@ This page compares how they differ in architecture, footprint, features, and lic
 | **Primary design** | Single-node | Geo-distributed cluster (runs single-node too) | Distributed FS + object store (`weed mini` for single-node) | Distributed MinIO-like store (runs single-node too) |
 | **Container options** | Full (`fbs`, with dashboard) or slim (`fbs-core`, API only) | Single image (API/CLI) | Single binary / image | Single image |
 | **Storage backend** | Local disk (opaque UUID files) + SQLite *(plus optional NAS / Glacier tiers)* | Custom local blocks + metadata DB | Master, volume, and filer servers | Local/distributed erasure-coded storage |
-| **Replication / HA** | No (rely on disk + backups) | Yes (multi-node / multi-site) | Yes (replication & erasure coding) | Yes (replication & erasure coding) |
+| **Replication / HA** | Local cross-bucket replication (single-node; rely on backups for host HA) | Yes (multi-node / multi-site) | Yes (replication & erasure coding) | Yes (replication & erasure coding) |
 | **Built-in Web UI** | Optional (`fbs-web` in full image; omitted in `fbs-core`) | No (CLI / admin API; third-party UIs exist) | Yes | Yes |
 | **S3 addressing** | Path-style & virtual-host (`--s3-domain`) | Path-style & virtual-host | Path-style & virtual-host | Path-style & virtual-host |
 | **Versioning** | Yes | No (`GetBucketVersioning` stub only) | Yes | Yes |
 | **Object Lock (WORM)** | Yes (`GOVERNANCE`, `COMPLIANCE`, legal hold) | No | API supported *(verify enforcement for your version)* | Yes |
 | **Access control** | Roles, bucket owners, per-bucket/prefix grants, S3 bucket policies, Public Access Block, and ACLs | Per-bucket key grants (`read`/`write`/`owner`) via CLI/API | IAM, STS, and bucket policies | IAM and bucket policies |
 | **S3 ACLs / bucket policies** | Yes (`BucketOwnerEnforced` default; optional ACLs) | No | Yes | Bucket policies only (no legacy ACLs) |
-| **Public sharing** | Presigned URLs, signed public URLs (`/public/...`), revocable short links (`/s/{code}`) | Presigned URLs, static website hosting | Presigned URLs, filer HTTP serving | Presigned URLs, bucket policies |
+| **Public sharing** | Presigned URLs, signed public URLs (`/public/...`), revocable short links (`/s/{code}`), static website hosting (`--s3-website-domain`) | Presigned URLs, static website hosting | Presigned URLs, filer HTTP serving | Presigned URLs, bucket policies |
 
 ## What Stands Out for FBS (and What It Gives Up)
 
@@ -41,10 +41,10 @@ This page compares how they differ in architecture, footprint, features, and lic
 ### Where FBS is intentionally limited
 - **No clustering or replication.** If the disk dies, you restore from backup. Object bytes are stored under opaque UUID filenames (`data/{bucket}/{uuid}`), so always back up the SQLite database and data directory together. See [Storage And Metadata](./storage-and-metadata.md) and [Backup](./operations.md#backup).
 - **SQLite power-loss policy.** SQLite runs in WAL mode with `synchronous=NORMAL`, so the database stays consistent across crashes, though the most recent committed writes can roll back on sudden power loss.
-- **No server-side encryption, website hosting, notifications, logging, or replication yet.** See [S3 API](./s3-api.md) for the full supported list.
+- **No AWS KMS or AWS-only cloud services.** FBS supports SSE-S3 (`AES256`) and SSE-C chunked AES-256-GCM encryption, webhook event notifications, static website hosting, access logging, and cross-bucket replication, while returning `501 NotImplemented` for AWS KMS and AWS-only APIs. See [S3 API](./s3-api.md) for the full supported list.
 - **Plain HTTP only.** Put FBS behind a reverse proxy (Caddy, Nginx, Traefik) for TLS termination and set `FBS_PUBLIC_BASE_URL`. See [Reverse Proxy Notes](./operations.md#reverse-proxy-notes).
 
-> **Unsupported S3 subresources:** Unsupported bucket and object subresources (such as `?encryption` or `?website`) return `501 NotImplemented` instead of mutating objects or buckets.
+> **Unsupported S3 subresources:** Unsupported bucket and object subresources (such as `?select` or `?torrent`) return `501 NotImplemented` instead of mutating objects or buckets.
 
 ## Migrating From MinIO to FBS
 

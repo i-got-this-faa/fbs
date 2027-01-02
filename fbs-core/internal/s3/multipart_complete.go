@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"hash/crc64"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3crypto"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
@@ -149,10 +151,15 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 		Xmlns:             "http://s3.amazonaws.com/doc/2006-03-01/",
 	}
 	var respVersionID string
-	if bucket, bErr := h.Buckets.GetByName(r.Context(), bucketName); bErr == nil && bucket != nil && bucket.VersioningStatus != "" {
-		respVersionID = obj.EffectiveVersionID()
-		w.Header().Set("x-amz-version-id", respVersionID)
+	if bucket, bErr := h.Buckets.GetByName(r.Context(), bucketName); bErr == nil && bucket != nil {
+		if bucket.VersioningStatus != "" {
+			respVersionID = obj.EffectiveVersionID()
+			w.Header().Set("x-amz-version-id", respVersionID)
+		}
+		h.emitBucketNotification(bucket, "s3:ObjectCreated:CompleteMultipartUpload", obj)
+		h.triggerReplication(bucket, obj)
 	}
+	setEncryptionResponseHeaders(w, obj)
 	h.recordCompletedUpload(uploadID, bucketName, key, partsKey, respVersionID, result)
 
 	w.Header().Set("Content-Type", "application/xml")
@@ -177,7 +184,9 @@ func (h *ObjectHandlers) assembleUpload(w http.ResponseWriter, r *http.Request, 
 	partPaths := make([]string, 0, len(parts))
 	partETags := make([]string, 0, len(parts))
 	objParts := make([]metadata.ObjectPart, 0, len(parts))
+	var totalPlainSize int64
 	for _, part := range parts {
+		totalPlainSize += part.Size
 		partPaths = append(partPaths, part.StoragePath)
 		partETags = append(partETags, part.ETag)
 		objParts = append(objParts, metadata.ObjectPart{
@@ -192,7 +201,57 @@ func (h *ObjectHandlers) assembleUpload(w http.ResponseWriter, r *http.Request, 
 		})
 	}
 
-	storagePath, size, err := store.AssembleParts(r.Context(), upload.BucketName, upload.Key, partPaths)
+	var (
+		storagePath string
+		size        int64
+		err         error
+	)
+	if upload.SSEEncryptedDEK != "" {
+		kek, keyErr := h.masterEncryptionKey()
+		if keyErr != nil {
+			h.logError("missing SSE-S3 master key for multipart complete", keyErr, upload.BucketName, upload.Key, "")
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return nil, false
+		}
+		dek, keyErr := s3crypto.UnwrapKey(kek, upload.SSEEncryptedDEK)
+		if keyErr != nil {
+			h.logError("unwrap SSE-S3 DEK for multipart complete", keyErr, upload.BucketName, upload.Key, "")
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return nil, false
+		}
+		readers := make([]io.Reader, 0, len(partPaths))
+		closers := make([]io.Closer, 0, len(partPaths))
+		for _, p := range partPaths {
+			f, openErr := store.Open(r.Context(), p)
+			if openErr != nil {
+				for _, c := range closers {
+					_ = c.Close()
+				}
+				h.writeStorageMutationError(w, r, openErr, upload.BucketName, upload.Key, p)
+				return nil, false
+			}
+			readers = append(readers, f)
+			closers = append(closers, f)
+		}
+		encStream, encErr := s3crypto.NewEncryptReader(io.MultiReader(readers...), dek)
+		if encErr != nil {
+			for _, c := range closers {
+				_ = c.Close()
+			}
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return nil, false
+		}
+		storagePath, _, err = storage.WriteForClass(r.Context(), store, upload.StorageClass, upload.BucketName, upload.Key, encStream)
+		for _, c := range closers {
+			_ = c.Close()
+		}
+		size = totalPlainSize
+	} else {
+		storagePath, size, err = store.AssembleParts(r.Context(), upload.BucketName, upload.Key, partPaths)
+		if upload.SSEKeyMD5 != "" {
+			size = totalPlainSize
+		}
+	}
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, upload.BucketName, upload.Key, "")
 		return nil, false
@@ -235,6 +294,9 @@ func (h *ObjectHandlers) assembleUpload(w http.ResponseWriter, r *http.Request, 
 		RetainUntilDate:    upload.RetainUntilDate,
 		LegalHoldStatus:    upload.LegalHoldStatus,
 		ACLJSON:            upload.ACLJSON,
+		SSEAlgorithm:       upload.SSEAlgorithm,
+		SSEKeyMD5:          upload.SSEKeyMD5,
+		SSEEncryptedDEK:    upload.SSEEncryptedDEK,
 		ChecksumCRC32:      compositeChecksum(parts, "CRC32"),
 		ChecksumCRC32C:     compositeChecksum(parts, "CRC32C"),
 		ChecksumCRC64NVME:  compositeChecksum(parts, "CRC64NVME"),

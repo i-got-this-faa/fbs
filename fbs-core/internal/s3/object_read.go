@@ -16,6 +16,7 @@ import (
 	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3crypto"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
@@ -137,10 +138,29 @@ func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Reques
 type storageReadErrorMapper func(http.ResponseWriter, *http.Request, *ObjectHandlers, error, *metadata.Object)
 
 func (h *ObjectHandlers) serveObject(w http.ResponseWriter, r *http.Request, obj *metadata.Object, cacheControl, responseContentDisposition string, mapReadError storageReadErrorMapper) {
-	h.serveObjectWithOverrides(w, r, obj, cacheControl, responseHeaderOverrides{contentDisposition: responseContentDisposition}, mapReadError)
+	var decKey []byte
+	if obj.SSEKeyMD5 != "" {
+		// SSE-C objects require customer headers and cannot be served via unsigned public/share links.
+		writePublicReadError(w, http.StatusForbidden)
+		return
+	}
+	if obj.SSEEncryptedDEK != "" {
+		kek, err := h.masterEncryptionKey()
+		if err != nil {
+			mapReadError(w, r, h, err, obj)
+			return
+		}
+		dek, err := s3crypto.UnwrapKey(kek, obj.SSEEncryptedDEK)
+		if err != nil {
+			mapReadError(w, r, h, err, obj)
+			return
+		}
+		decKey = dek
+	}
+	h.serveObjectWithKeyAndOverrides(w, r, obj, decKey, cacheControl, responseHeaderOverrides{contentDisposition: responseContentDisposition}, mapReadError)
 }
 
-func (h *ObjectHandlers) serveObjectWithOverrides(w http.ResponseWriter, r *http.Request, obj *metadata.Object, defaultCacheControl string, overrides responseHeaderOverrides, mapReadError storageReadErrorMapper) {
+func (h *ObjectHandlers) serveObjectWithKeyAndOverrides(w http.ResponseWriter, r *http.Request, obj *metadata.Object, decKey []byte, defaultCacheControl string, overrides responseHeaderOverrides, mapReadError storageReadErrorMapper) {
 	if rangeHeader := strings.TrimSpace(r.Header.Get("Range")); rangeHeader != "" {
 		if !isRangeSatisfiableForS3(rangeHeader, obj.Size) {
 			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", obj.Size))
@@ -162,7 +182,7 @@ func (h *ObjectHandlers) serveObjectWithOverrides(w http.ResponseWriter, r *http
 	}
 	file, current, err := h.openStoredObjectWithMetadata(r.Context(), obj, r.Method == http.MethodHead)
 	if current != obj && r.Method == http.MethodHead && h.archived(current) {
-		h.serveObjectWithOverrides(w, r, current, defaultCacheControl, overrides, mapReadError)
+		h.serveObjectWithKeyAndOverrides(w, r, current, decKey, defaultCacheControl, overrides, mapReadError)
 		return
 	}
 	if current != obj {
@@ -174,6 +194,36 @@ func (h *ObjectHandlers) serveObjectWithOverrides(w http.ResponseWriter, r *http
 	if err != nil {
 		mapReadError(w, r, h, err, obj)
 		return
+	}
+	if len(decKey) > 0 {
+		var decErr error
+		if obj.SSEKeyMD5 != "" && obj.IsMultipart && len(obj.Parts) > 0 {
+			segments := make([]s3crypto.Segment, 0, len(obj.Parts))
+			var plainOff, cipherOff int64
+			for _, p := range obj.Parts {
+				cs := s3crypto.EncryptedSize(p.Size)
+				segments = append(segments, s3crypto.Segment{
+					PlainOffset:  plainOff,
+					PlainSize:    p.Size,
+					CipherOffset: cipherOff,
+					CipherSize:   cs,
+				})
+				plainOff += p.Size
+				cipherOff += cs
+			}
+			file, decErr = s3crypto.OpenDecryptSegments(file, decKey, segments)
+		} else {
+			file, decErr = s3crypto.OpenDecrypt(file, decKey, obj.Size)
+		}
+		if decErr != nil {
+			_ = file.Close()
+			if isDecryptAuthError(decErr) {
+				WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, messageAccessDenied)
+				return
+			}
+			mapReadError(w, r, h, decErr, obj)
+			return
+		}
 	}
 	defer file.Close()
 
@@ -302,6 +352,10 @@ func setObjectHeadersWithOverrides(w http.ResponseWriter, r *http.Request, obj *
 	}
 	if obj.LegalHoldStatus != "" {
 		w.Header().Set("x-amz-object-lock-legal-hold", obj.LegalHoldStatus)
+	}
+	setEncryptionResponseHeaders(w, obj)
+	if obj.ReplicationStatus != "" {
+		w.Header().Set("x-amz-replication-status", obj.ReplicationStatus)
 	}
 	if obj.IsMultipart && obj.PartsCount > 0 {
 		w.Header().Set("x-amz-mp-parts-count", strconv.Itoa(obj.PartsCount))

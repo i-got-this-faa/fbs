@@ -92,6 +92,7 @@ func newObjectTestEnv(t *testing.T) objectTestEnv {
 	handlers := &ObjectHandlers{
 		Lifecycle: metadata.NewLifecycleRepository(db, cache), OnlineTransitions: true,
 		Versions:         metadata.NewVersionRepository(db, cache),
+		EncryptionKey:    []byte("0123456789abcdef0123456789abcdef"),
 		Users:            userRepo,
 		Buckets:          bucketRepo,
 		Objects:          objectRepo,

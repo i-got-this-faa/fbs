@@ -100,12 +100,12 @@ These AWS-specific cloud services return clean `501 NotImplemented` errors:
 
 ### Layer 6: Encryption, Events, Website, Logging, and Replication (`s3/encryption-and-events`, target v0.8.0)
 
-- [ ] SSE-S3 (`AES256`) with bucket default encryption (`?encryption`) and SSE-C with chunked AES-256-GCM supporting `Range` reads.
-- [ ] Event notifications (`?notification`) with asynchronous webhook delivery and prefix/suffix filters.
-- [ ] Static website hosting (`?website`) with index documents, error documents, redirect rules, and website host routing.
-- [ ] Server access logging (`?logging`) writing S3 access log objects to target buckets.
-- [ ] Bucket replication (`?replication`) with background version replication across buckets and `x-amz-replication-status`.
-- [ ] Surface updates: `fbs-web` encryption, notifications, website, logging, and replication panels; `fbs-cli` SSE support; docs and landing updates.
+- [x] SSE-S3 (`AES256`) with bucket default encryption (`?encryption`) and SSE-C with chunked AES-256-GCM supporting `Range` reads.
+- [x] Event notifications (`?notification`) with asynchronous webhook delivery and prefix/suffix filters.
+- [x] Static website hosting (`?website`) with index documents, error documents, redirect rules, and website host routing.
+- [x] Server access logging (`?logging`) writing S3 access log objects to target buckets.
+- [x] Bucket replication (`?replication`) with background version replication across buckets and `x-amz-replication-status`.
+- [x] Surface updates: `fbs-web` encryption, notifications, website, logging, and replication panels; `fbs-cli` SSE support; docs and landing updates.
 
 ### Layer 7: Compatibility Verification and Client Matrix (`s3/compat-verification`)
 

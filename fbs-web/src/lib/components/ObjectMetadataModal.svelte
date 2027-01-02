@@ -171,6 +171,24 @@
 				</div>
 			{/if}
 
+			{#if metadata.serverSideEncryption || metadata.sseCustomerAlgorithm}
+				<div class="flex items-baseline justify-between gap-4 py-2.5">
+					<dt class="text-xs font-medium tracking-wider text-surface-500 uppercase">Encryption</dt>
+					<dd class="font-mono text-sm text-surface-200">
+						{metadata.sseCustomerAlgorithm
+							? `SSE-C (${metadata.sseCustomerAlgorithm})`
+							: metadata.serverSideEncryption}
+					</dd>
+				</div>
+			{/if}
+
+			{#if metadata.replicationStatus}
+				<div class="flex items-baseline justify-between gap-4 py-2.5">
+					<dt class="text-xs font-medium tracking-wider text-surface-500 uppercase">Replication</dt>
+					<dd class="font-mono text-sm text-surface-200">{metadata.replicationStatus}</dd>
+				</div>
+			{/if}
+
 			{#if metadata.objectLockMode && metadata.objectLockRetainUntilDate}
 				<div class="flex items-baseline justify-between gap-4 py-2.5">
 					<dt class="text-xs font-medium tracking-wider text-surface-500 uppercase">Retention</dt>

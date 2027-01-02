@@ -21,6 +21,7 @@ import (
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/publicread"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3crypto"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
@@ -32,6 +33,9 @@ type ObjectHandlers struct {
 	SigV4Users             metadata.SigV4UserRepository
 	DisableSigV2           bool
 	DefaultObjectOwnership string
+	EncryptionKey          []byte
+	WebhookClient          *http.Client
+	SyncReplication        bool
 	Buckets                metadata.BucketRepository
 	Objects           metadata.ObjectRepository
 	Activity          metadata.ActivityRepository
@@ -61,6 +65,20 @@ type ObjectHandlers struct {
 	completedMu    sync.Mutex
 	completedMap   map[string]completedUploadRecord
 	completedOrder []string
+
+	accessLogMu  sync.Mutex
+	accessLogBuf []bufferedAccessLog
+}
+
+type byteCountReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *byteCountReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
 }
 
 type completedUploadRecord struct {
@@ -193,6 +211,10 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	enc, ok := h.parseWriteEncryption(w, r, bucket)
+	if !ok {
+		return
+	}
 
 	pipeline, err := newChecksumPipeline(r)
 	if err != nil {
@@ -219,7 +241,18 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		bodyReader = chunked
 	}
 
-	storagePath, size, err := storage.WriteForClass(r.Context(), h.Storage, storageClass, bucketName, key, pipeline.Reader(bodyReader))
+	counted := &byteCountReader{r: pipeline.Reader(bodyReader)}
+	var writeStream io.Reader = counted
+	if len(enc.rawKey) > 0 {
+		writeStream, err = s3crypto.NewEncryptReader(counted, enc.rawKey)
+		if err != nil {
+			h.logError("init object encryption", err, bucketName, key, "")
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return
+		}
+	}
+
+	storagePath, _, err := storage.WriteForClass(r.Context(), h.Storage, storageClass, bucketName, key, writeStream)
 	if err != nil {
 		if errors.Is(err, errChunkSignatureFailed) {
 			WriteS3Error(w, r, http.StatusForbidden, codeSignatureDoesNotMatch, "The request signature we calculated does not match the signature you provided.")
@@ -232,6 +265,7 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		h.writeStorageMutationError(w, r, err, bucketName, key, "")
 		return
 	}
+	size := counted.n
 
 	var trailers http.Header
 	if chunked != nil {
@@ -275,11 +309,17 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		RetainUntilDate:    lockHeaders.retainUntilDate,
 		LegalHoldStatus:    lockHeaders.legalHoldStatus,
 		ACLJSON:            aclJSON,
+		SSEAlgorithm:       enc.algorithm,
+		SSEKeyMD5:          enc.keyMD5,
+		SSEEncryptedDEK:    enc.encryptedDEK,
 		ChecksumCRC32:      cs["x-amz-checksum-crc32"],
 		ChecksumCRC32C:     cs["x-amz-checksum-crc32c"],
 		ChecksumCRC64NVME:  cs["x-amz-checksum-crc64nvme"],
 		ChecksumSHA1:       cs["x-amz-checksum-sha1"],
 		ChecksumSHA256:     cs["x-amz-checksum-sha256"],
+	}
+	if bucket.VersioningStatus == metadata.VersioningEnabled && len(matchingReplicationRules(bucket, key)) > 0 {
+		obj.ReplicationStatus = replicationStatusPending
 	}
 
 	var replacedPath string
@@ -297,6 +337,8 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.recordActivity(r, metadata.ActivityPutObject, bucketName, key, size, obj.ETag)
+	h.emitBucketNotification(bucket, "s3:ObjectCreated:Put", obj)
+	h.triggerReplication(bucket, obj)
 
 	if replacedPath != "" && replacedPath != storagePath {
 		h.deleteStoredFile(replacedPath, "delete old object backing file after put", bucketName, key)
@@ -306,6 +348,7 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 	if bucket.VersioningStatus != "" {
 		w.Header().Set("x-amz-version-id", obj.EffectiveVersionID())
 	}
+	setEncryptionWriteResponseHeaders(w, enc)
 	for name, value := range cs {
 		w.Header().Set(name, value)
 	}
@@ -313,16 +356,17 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ObjectHandlers) GetObject(w http.ResponseWriter, r *http.Request) {
-	if h.rejectUnsupportedReadHeaders(w, r) {
-		return
-	}
 	bucketName, key := objectRouteParams(r)
 	obj, ok := h.loadObjectForRead(w, r, bucketName, key)
 	if !ok {
 		return
 	}
+	decKey, ok := h.resolveReadEncryptionKey(w, r, obj, false)
+	if !ok {
+		return
+	}
 
-	if h.handlePartNumber(w, r, obj) {
+	if h.handlePartNumber(w, r, obj, decKey) {
 		return
 	}
 
@@ -330,20 +374,21 @@ func (h *ObjectHandlers) GetObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.serveObjectWithOverrides(w, r, obj, h.S3CacheControl, overrides, mapAuthenticatedStorageReadError)
+	h.serveObjectWithKeyAndOverrides(w, r, obj, decKey, h.S3CacheControl, overrides, mapAuthenticatedStorageReadError)
 }
 
 func (h *ObjectHandlers) HeadObject(w http.ResponseWriter, r *http.Request) {
-	if h.rejectUnsupportedReadHeaders(w, r) {
-		return
-	}
 	bucketName, key := objectRouteParams(r)
 	obj, ok := h.loadObjectForRead(w, r, bucketName, key)
 	if !ok {
 		return
 	}
+	decKey, ok := h.resolveReadEncryptionKey(w, r, obj, false)
+	if !ok {
+		return
+	}
 
-	if h.handlePartNumber(w, r, obj) {
+	if h.handlePartNumber(w, r, obj, decKey) {
 		return
 	}
 
@@ -351,12 +396,12 @@ func (h *ObjectHandlers) HeadObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.serveObjectWithOverrides(w, r, obj, h.S3CacheControl, overrides, mapAuthenticatedStorageReadError)
+	h.serveObjectWithKeyAndOverrides(w, r, obj, decKey, h.S3CacheControl, overrides, mapAuthenticatedStorageReadError)
 }
 
 // handlePartNumber handles the partNumber query parameter for GetObject/HeadObject.
 // Returns true if the response was written (error or full part response).
-func (h *ObjectHandlers) handlePartNumber(w http.ResponseWriter, r *http.Request, obj *metadata.Object) bool {
+func (h *ObjectHandlers) handlePartNumber(w http.ResponseWriter, r *http.Request, obj *metadata.Object, decKey []byte) bool {
 	partNumStr := r.URL.Query().Get("partNumber")
 	if partNumStr == "" {
 		return false
@@ -424,8 +469,12 @@ func (h *ObjectHandlers) handlePartNumber(w http.ResponseWriter, r *http.Request
 		return true
 	}
 
-	file, err := h.openStoredObject(r.Context(), obj)
+	file, err := h.openDecryptedObject(r.Context(), obj, decKey)
 	if err != nil {
+		if isDecryptAuthError(err) {
+			WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, messageAccessDenied)
+			return true
+		}
 		mapAuthenticatedStorageReadError(w, r, h, err, obj)
 		return true
 	}
@@ -596,6 +645,11 @@ func (h *ObjectHandlers) DeleteObject(w http.ResponseWriter, r *http.Request) {
 		}
 		if res.Existed && res.DeletedObject != nil {
 			h.recordActivity(r, metadata.ActivityDeleteObject, bucketName, key, res.DeletedObject.Size, res.DeletedObject.ETag)
+			eventName := "s3:ObjectRemoved:Delete"
+			if res.IsDeleteMarker {
+				eventName = "s3:ObjectRemoved:DeleteMarkerCreated"
+			}
+			h.emitBucketNotification(bucket, eventName, res.DeletedObject)
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return

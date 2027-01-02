@@ -31,6 +31,8 @@ Configuration is loaded from environment variables and then overridden by comman
 | `FBS_DEV` | `--dev` | Enables local-only auth bypass. |
 | `FBS_ALLOW_ORPHAN_QUARANTINE` | `--allow-orphan-quarantine` | Allows startup reconciliation to quarantine a large share of orphaned backing files instead of refusing to start. |
 | `FBS_S3_DOMAIN` | `--s3-domain` | Comma-separated base domains for virtual-hosted S3 addressing (for example `fbs.example.com`). |
+| `FBS_S3_WEBSITE_DOMAIN` | `--s3-website-domain` | Comma-separated base domains for static website hosting (for example `sites.example.com`, serving `{bucket}.sites.example.com`). |
+| `FBS_ENCRYPTION_KEY` | `--encryption-key` | 32-byte master key (64 hex chars or base64) used to wrap SSE-S3 data encryption keys. Auto-generated and saved in `{data-dir}/.fbs-sse-master.key` when omitted. |
 | `FBS_DISABLE_SIGV2` | `--disable-sigv2` | Disables AWS Signature Version 2 authentication when SigV4 and Bearer only are desired. |
 | `FBS_DEFAULT_OBJECT_OWNERSHIP` | `--default-object-ownership` | Default Object Ownership Controls for new buckets (`BucketOwnerEnforced`, `BucketOwnerPreferred`, or `ObjectWriter`). Defaults to `BucketOwnerEnforced`. |
 | `FBS_PUBLIC_BASE_URL` | `--public-base-url` | External base URL used in setup responses and signed public URLs. |

@@ -32,6 +32,11 @@ After authentication, each data-plane operation is evaluated in order: **bucket 
 | Get / Put / Delete Object Ownership Controls | `GET` / `PUT` / `DELETE /{bucket}?ownershipControls` | Defaults to `BucketOwnerEnforced` (configurable via `--default-object-ownership` / `FBS_DEFAULT_OBJECT_OWNERSHIP`). Supports `BucketOwnerEnforced`, `BucketOwnerPreferred`, and `ObjectWriter`. |
 | Get / Put bucket ACL | `GET` / `PUT /{bucket}?acl` | Under `BucketOwnerEnforced`, `GET` reports owner `FULL_CONTROL` and writes return `400 AccessControlListNotSupported`. Under `BucketOwnerPreferred` or `ObjectWriter`, accepts canned ACLs, `x-amz-grant-*` headers, and XML `AccessControlPolicy`. |
 | Get / Put / Delete bucket CORS | `GET` / `PUT` / `DELETE /{bucket}?cors` | Per-bucket CORS rules evaluated on `OPTIONS` preflight and S3 responses alongside global `FBS_CORS_ORIGINS`. |
+| Get / Put / Delete bucket encryption | `GET` / `PUT` / `DELETE /{bucket}?encryption` | Configures default `AES256` (SSE-S3) encryption for new uploads. |
+| Get / Put bucket notifications | `GET` / `PUT /{bucket}?notification` | Configures asynchronous S3 Event JSON webhook targets (`TopicConfiguration` / `QueueConfiguration` HTTP(S) endpoints) with prefix and suffix filters. |
+| Get / Put / Delete bucket website | `GET` / `PUT` / `DELETE /{bucket}?website` | Configures static website hosting (index document, error document, `RedirectAllRequestsTo`, `RoutingRules`) served on configured `--s3-website-domain` hosts. |
+| Get / Put bucket logging | `GET` / `PUT /{bucket}?logging` | Buffers and flushes S3 server access logs as objects in a target bucket under `TargetPrefix`. |
+| Get / Put / Delete bucket replication | `GET` / `PUT` / `DELETE /{bucket}?replication` | Replicates newly uploaded object versions asynchronously to destination buckets on the same instance (requires versioning on source and destination). |
 | List objects v1 | `GET /{bucket}` or `GET /{bucket}?list-type=1` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `marker`, `max-keys`, `encoding-type=url`. |
 | List objects v2 | `GET /{bucket}?list-type=2` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `start-after`, `continuation-token`, `max-keys`, `encoding-type=url`, `fetch-owner=true`. |
 | Presigned POST upload | `POST /{bucket}` (`multipart/form-data`) | Browser form uploads with SigV4 or SigV2 base64 JSON policy, `${filename}` substitution, tagging, Object Lock, and `200`/`201`/`204`/`303` responses. |
@@ -47,9 +52,9 @@ After authentication, each data-plane operation is evaluated in order: **bucket 
 
 | Operation | Request | Notes |
 | --- | --- | --- |
-| Put object | `PUT /{bucket}/{key}` | Stores object (creating a new version when bucket versioning is enabled), computes MD5 ETag, decodes `aws-chunked` streams and trailers, persists HTTP metadata headers, `x-amz-tagging`, and Object Lock headers (or bucket default retention), and validates checksums when present. |
-| Get object | `GET /{bucket}/{key}` | Supports `?versionId=`, `Range` (with S3 XML `416 InvalidRange`), `?partNumber=N`, `x-amz-checksum-mode: ENABLED`, conditional headers, and all six `response-*` query overrides. Emits `x-amz-version-id`, `x-amz-tagging-count`, and Object Lock headers when set. |
-| Head object | `HEAD /{bucket}/{key}` | Same metadata headers as GET without body, including `?versionId=`, `partNumber`, `x-amz-checksum-mode: ENABLED`, and response overrides. |
+| Put object | `PUT /{bucket}/{key}` | Stores object (creating a new version when bucket versioning is enabled), computes MD5 ETag, decodes `aws-chunked` streams and trailers, persists HTTP metadata headers, `x-amz-tagging`, and Object Lock headers (or bucket default retention), applies SSE-S3 (`AES256`) or SSE-C (`x-amz-server-side-encryption-customer-*`) chunked AES-256-GCM encryption, emits notifications, triggers replication, and validates checksums when present. |
+| Get object | `GET /{bucket}/{key}` | Supports `?versionId=`, `Range` (including random-access decryption for SSE-S3 and SSE-C, with S3 XML `416 InvalidRange`), `?partNumber=N`, `x-amz-checksum-mode: ENABLED`, conditional headers, and all six `response-*` query overrides. Emits `x-amz-version-id`, `x-amz-tagging-count`, Object Lock, SSE, and `x-amz-replication-status` headers when set. |
+| Head object | `HEAD /{bucket}/{key}` | Same metadata headers as GET without body, including `?versionId=`, `partNumber`, SSE-C key verification, `x-amz-checksum-mode: ENABLED`, and response overrides. |
 | Get / Put / Delete object tagging | `GET` / `PUT` / `DELETE /{bucket}/{key}?tagging[&versionId=]` | Up to 10 tags per object version. `GET` returns `<Tagging><TagSet/></Tagging>` when empty. |
 | Get / Put object retention | `GET` / `PUT /{bucket}/{key}?retention[&versionId=]` | Enforces `GOVERNANCE` (bypassable with `x-amz-bypass-governance-retention: true`) and `COMPLIANCE` (cannot be shortened or downgraded). |
 | Get / Put object legal hold | `GET` / `PUT /{bucket}/{key}?legal-hold[&versionId=]` | Sets `ON` or `OFF`. Objects with `ON` cannot be permanently deleted. |
@@ -186,11 +191,11 @@ When `delimiter` is present, keys are grouped into common prefixes at the first 
 
 ## Unsupported S3 Features
 
-Every unsupported S3 bucket or object subresource (such as `?encryption`, `?website`, `?notification`, `?replication`, `?logging`, `?torrent`, and `?select`) returns `501 NotImplemented` across all HTTP methods instead of falling through to standard bucket or object handlers.
+Every unsupported S3 bucket or object subresource (such as `?accelerate`, `?analytics`, `?inventory`, `?metrics`, `?intelligent-tiering`, `?requestPayment`, `?torrent`, and `?select`) returns `501 NotImplemented` across all HTTP methods instead of falling through to standard bucket or object handlers.
 
-Unsupported write and read headers (`x-amz-server-side-encryption*`) also return `501 NotImplemented` until encryption is implemented. Unconfigured virtual-hosted requests (such as `*.localhost` or subdomains of `FBS_PUBLIC_BASE_URL`) return `400 InvalidRequest` instead of routing to the wrong bucket.
+AWS KMS headers (`x-amz-server-side-encryption: aws:kms` / `aws:kms:dsse`, `x-amz-server-side-encryption-aws-kms-key-id`, `x-amz-server-side-encryption-context`, `x-amz-server-side-encryption-bucket-key-enabled`) return `501 NotImplemented`. Unconfigured virtual-hosted requests (such as `*.localhost` or subdomains of `FBS_PUBLIC_BASE_URL`) return `400 InvalidRequest` instead of routing to the wrong bucket.
 
-- Server-side encryption (SSE-S3, SSE-C, SSE-KMS).
-- Event notifications, static website hosting, access logging, and replication.
+- AWS KMS server-side encryption (`SSE-KMS` / `DSSE-KMS`).
+- AWS-only cloud services (S3 Express One Zone, Object Lambda, S3 Select, Metadata Tables, Analytics, Inventory, Metrics, Intelligent-Tiering, Transfer Acceleration, Requester Pays, BitTorrent).
 - Operations not listed above.
 
