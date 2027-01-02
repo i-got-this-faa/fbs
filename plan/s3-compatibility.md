@@ -2,17 +2,19 @@
 
 ## Overview
 
-fbs-core is a minimal S3-compatible storage server intended for local and
-small-scale use. It implements the core S3 data-plane operations needed for
-standard object storage workflows but omits most of AWS's control-plane,
-multi-account security, and scale-out features.
+fbs-core is a single-node, self-hosted S3-compatible storage server. Through v0.4.0 it
+implemented core data-plane operations plus storage tiering and left most control-plane
+and data-protection S3 APIs unimplemented. Starting after v0.4.0, FBS targets full
+self-hosted S3 compatibility across standard S3 clients and applications, tracked in
+[`plan/future-todo.md`](./future-todo.md).
 
 **Related docs**
 
 | Doc | Role |
 |-----|------|
+| [`plan/future-todo.md`](./future-todo.md) | Stacked roadmap toward 100% self-hosted S3 compatibility |
 | [`plan/access-control/access-control.md`](./access-control/access-control.md) | Authorization architecture (mini-IAM grants) |
-| [`compat/s3-tests/markers.md`](../compat/s3-tests/markers.md) | Why ceph/s3-tests markers are dropped or kept |
+| [`compat/s3-tests/markers.md`](../fbs-core/compat/s3-tests/markers.md) | Why ceph/s3-tests markers are dropped or kept |
 | [`docs/s3-api.md`](../docs/s3-api.md) | Implemented S3 protocol surface |
 
 Status labels used below:
@@ -20,10 +22,8 @@ Status labels used below:
 | Status | Meaning |
 |--------|---------|
 | **Implemented** | Present in the product today |
-| **Planned (grants)** | Designed in access-control; Management grants model (not AWS IAM) |
-| **Could be added** | Reasonable product extension; no full design yet |
-| **Permanent non-goal** | Product law — will not match AWS shape (see access-control) |
-| **Out of scope** | Hard mismatch with single-node / self-hosted design |
+| **Planned** | Scheduled in `plan/future-todo.md` |
+| **Out of scope** | AWS-only cloud service returning clean `501 NotImplemented` |
 
 ## Implemented S3 Features
 
@@ -54,45 +54,45 @@ plane). That is intentional and **not** full AWS IAM.
 | Feature | Status | Notes |
 |---|---|---|
 | Admin / member roles + ownership | Implemented | Owner short-circuit on owned buckets |
-| Mini-IAM resource grants (Management API) | Implemented | Fixed actions + optional key prefix; not S3 `?policy` |
-| ACLs (`?acl`) | Permanent non-goal | Ownership is first-class; ACL protocol not used |
-| Bucket policies (`?policy`) | Permanent non-goal | Grants only; no AWS policy language evaluator |
-| AWS IAM users / groups / roles / identity policies | Permanent non-goal | Principals live in local `users` table |
-| STS / AssumeRole / session tokens | Permanent non-goal | Long-lived keys only |
-| Web identity / OIDC federation | Permanent non-goal | |
-| Cross-account principals | Permanent non-goal | Single deployment |
-| ABAC / condition keys / tag-based authz | Permanent non-goal | Evaluator stays small and deterministic |
-| CORS configuration endpoints (`?cors`) | Could be added | Browser CORS at HTTP layer is separate |
+| Mini-IAM resource grants (Management API) | Implemented | Fixed actions + optional key prefix |
+| ACLs (`?acl`) and Object Ownership Controls | Planned | Default `BucketOwnerEnforced` matching AWS; ACLs active when ownership allows |
+| Bucket policies (`?policy`) and Public Access Block | Planned | Evaluated alongside FBS grants with explicit Deny precedence |
+| AWS IAM users / groups / roles / identity policies | Out of scope | Principals live in local `users` table |
+| STS / AssumeRole / session tokens | Out of scope | Long-lived keys only |
+| Web identity / OIDC federation | Out of scope | |
+| Cross-account principals | Out of scope | Single deployment |
+| CORS configuration endpoints (`?cors`) | Planned | Per-bucket S3 CORS rules plus global fallback |
 
 ## Data management & storage features
 
 | Feature | Status | Notes |
 |---|---|---|
-| Versioning (`?versions`) | Could be added | No version IDs or delete markers today |
-| Object tags (`?tagging`) | Could be added | Tags for metadata only if added; never authz inputs |
-| Lifecycle policies | Could be added | No expiration/transition workers today |
-| S3 Object Lock (WORM) | Could be added | Usually couples to versioning |
-| Encryption (SSE-S3, SSE-C) | Could be added | Bytes stored as-is today |
-| Encryption (SSE-KMS) / KMS authz | Permanent non-goal | No KMS surface in access-control model |
-| Storage classes / tiering | Out of scope | Single on-disk store |
-| S3 Select (SQL over objects) | Out of scope | Query engine |
-| S3 Inventory / batch operations | Could be added | No design yet |
-| AppendObject | Out of scope | No plan; Put/Copy/multipart only |
+| Versioning (`?versions`, `?versioning`) | Planned | Version IDs, delete markers, real `ListObjectVersions` |
+| Object and bucket tags (`?tagging`) | Planned | Metadata tags and lifecycle filters |
+| Lifecycle policies (`?lifecycle`) | Implemented (partial) / Planned | Online `STANDARD_IA` and `GLACIER` transitions exist; full expiration, noncurrent, and multipart abort rules planned |
+| S3 Object Lock (WORM) | Planned | Governance and Compliance retention plus legal hold |
+| Encryption (SSE-S3, SSE-C) | Planned | Chunked AES-256-GCM supporting `Range` reads |
+| Encryption (SSE-KMS) | Out of scope | Clean AWS error unless a local KMS provider is added |
+| Storage classes / tiering | Implemented | Local disk, verified NAS (`STANDARD_IA`), and `GLACIER` restore |
+| S3 Select (SQL over objects) | Out of scope | Closed to new AWS customers in 2024 |
+| S3 Inventory / Analytics / Metrics / Metadata Tables | Out of scope | AWS-only control-plane services |
+| AppendObject | Out of scope | S3 Express One Zone only |
 
 ## Other AWS surfaces
 
 | Category | Feature | Status |
 |---|---|---|
-| Replication | CRR / SRR | Out of scope — single-node |
-| Notifications | SNS / SQS / Lambda event notifications | Could be added |
-| Website hosting | Static website config (`?website`) | Could be added |
-| Logging | Server access logging | Could be added |
-| Auth protocol | Signature Version 2 | Permanent non-goal — SigV4 (+ Bearer) only |
-| Advanced | Transfer Acceleration, multi-region APs, Outposts | Out of scope — single-node |
-| Advanced | S3 Object Lambda | Out of scope — request transform pipeline |
-| Advanced | S3 Access Points / S3 Control | Out of scope — AWS control-plane primitives |
-| Advanced | Requester Pays | Out of scope — no billing model |
-| Cloud tier | Cloud transition / restore | Out of scope — local disk only |
+| Replication | Bucket replication (`?replication`) | Planned (single-node cross-bucket and remote S3 target) |
+| Notifications | Event notifications (`?notification`) | Planned (webhooks) |
+| Website hosting | Static website config (`?website`) | Planned |
+| Logging | Server access logging (`?logging`) | Planned |
+| Auth protocol | Signature Version 2 | Planned (configurable toggle) |
+| Addressing | Virtual-hosted style | Planned (`--s3-domain` / `FBS_S3_DOMAIN`) |
+| Uploads | `aws-chunked` and presigned POST | Planned |
+| Advanced | Transfer Acceleration, multi-region APs, Outposts | Out of scope |
+| Advanced | S3 Object Lambda | Out of scope |
+| Advanced | S3 Access Points / S3 Control | Out of scope |
+| Advanced | Requester Pays / BitTorrent | Out of scope |
 
 ## Key Architectural Differences
 
@@ -183,7 +183,15 @@ guaranteed-green compatibility gate — see
 
 Claimed behavior is enforced by `go test ./...`, not by s3-tests CI gates.
 
-### Latest test results (2026-07-17)
+### Latest test results
+
+#### v0.4.0 unfiltered run (2026-12-30, commit `5beef36`)
+
+Run against ceph/s3-tests commit `5b39871` (887 tests collected; 235 marked `fails_on_aws`).
+Of the 652 tests AWS passes, FBS v0.4.0 passes **209 (32%)** and fails **441** (2 skipped).
+See [`plan/future-todo.md`](./future-todo.md) for the breakdown and work order.
+
+#### Historical `--core` run (2026-07-17, commit `00e7f20`)
 
 Run with `bash compat/s3-tests/run.sh --core` on commit `00e7f20`
 (staging/multipart merged into main). 441 tests selected, 446 deselected

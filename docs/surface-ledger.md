@@ -91,3 +91,18 @@ The scope, verified failures, proof commands, and remaining limits are recorded 
 Request validation/authentication fixes are in #46; storage correctness is in #47;
 the final layer adds test isolation, meaningful behavioral assertions, management
 file separation, and repeatable mutation/compiled-server proof scripts.
+
+## S3 100% compatibility roadmap (`s3/future-todo`)
+
+Target behavior: record the v0.4.0 S3 compatibility baseline, target definition, architectural decisions, and stacked delivery order across all repository surfaces.
+
+| Surface | Applies | Evidence | Change | Check | State |
+|---|---|---|---|---|---|
+| Entry points | does not apply | Documentation and planning layer only | No runtime entry points modified | `git diff --stat` | closed |
+| Clients | does not apply | No client wire contract changes in layer 1 | Documented client matrix baseline and target | Documentation review | closed |
+| Providers | does not apply | No storage or metadata code changed | Planned storage/metadata layers recorded | Documentation review | closed |
+| Contracts | does not apply | No HTTP/XML/JSON/SQL changes | Recorded planned contracts and AWS exclusions | Documentation review | closed |
+| Reverse state | does not apply | Pure documentation addition | Reversible via single revert | `git diff` | closed |
+| Connection modes | does not apply | No runtime code changed | Documented HTTP/HTTPS, path-style, virtual-hosted, and SigV2/SigV4 scope | Documentation review | closed |
+| Tests | applies | `fbs-landing/src/lib/docs.test.ts` and `docsMarkdown.test.ts` | Verify landing docs build and link rewriting with updated `docs/README.md` | `bun run check`, `bun test`, `bun run build` in `fbs-landing` | proved |
+| Documents | applies | `plan/future-todo.md`, `plan/s3-compatibility.md`, `docs/README.md`, `docs/surface-ledger.md` | Added roadmap and updated compatibility plan and doc index | Documentation review and landing build | proved |

@@ -19,7 +19,8 @@ This documentation describes the completed backend as implemented in this reposi
 - [Archive Restores](./archive-restores.md): AWS S3 Glacier Flexible Retrieval lifecycle transitions and `RestoreObject`.
 - [Operations](./operations.md): startup, backup, cleanup, CORS, public reads, deployment, and troubleshooting.
 - [Development](./development.md): repository layout, test strategy, implementation conventions, and the optional ceph/s3-tests harness.
-- [S3 compatibility plan](../plan/s3-compatibility.md): implemented surface vs permanent non-goals and deferred features.
+- [S3 compatibility plan](../plan/s3-compatibility.md): implemented surface vs planned features and AWS-only exclusions.
+- [S3 compatibility future todo](../plan/future-todo.md): stacked roadmap to full self-hosted S3 compatibility across core, web, CLI, docs, and tests.
 - [s3-tests marker rationale](../fbs-core/compat/s3-tests/markers.md): why core suite markers are dropped or kept.
 - [Security audit (2026-08-06)](./security-audit-2026-08-06.md): manual review and live exploit campaign against the HTTP surface.
 - [Surface ledger](./surface-ledger.md): per-change records of every entry point, client, contract, and test a change touched.
