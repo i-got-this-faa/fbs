@@ -66,7 +66,7 @@ func VirtualHostRouter(s3Domains []string, publicBaseURL string) func(http.Handl
 				return
 			}
 
-			if isUnconfiguredVirtualHost(reqHost, baseHost) {
+			if !slices.Contains(domains, reqHost) && isUnconfiguredVirtualHost(reqHost, baseHost) {
 				WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, "Virtual-hosted style addressing is not configured; use path-style addressing or set --s3-domain.")
 				return
 			}

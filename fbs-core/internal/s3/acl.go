@@ -249,21 +249,28 @@ func parseACLXML(raw []byte, defaultOwnerID, defaultOwnerName string) (*StoredAC
 
 func encodeACLXML(acl *StoredACL) accessControlPolicyXML {
 	grants := make([]aclGrantXML, 0, len(acl.Grants))
-	for _, g := range acl.Grants {
-		grantee := aclGranteeXML{
-			XmlnsXsi: "http://www.w3.org/2001/XMLSchema-instance",
-			XsiType:  g.Type,
+	// Emit Group grants before CanonicalUser grants to match AWS S3 / ceph/s3-tests ordering.
+	for _, wantGroup := range []bool{true, false} {
+		for _, g := range acl.Grants {
+			isGroup := g.Type == "Group"
+			if isGroup != wantGroup {
+				continue
+			}
+			grantee := aclGranteeXML{
+				XmlnsXsi: "http://www.w3.org/2001/XMLSchema-instance",
+				XsiType:  g.Type,
+			}
+			if isGroup {
+				grantee.URI = g.URI
+			} else {
+				grantee.ID = g.ID
+				grantee.DisplayName = g.DisplayName
+			}
+			grants = append(grants, aclGrantXML{
+				Grantee:    grantee,
+				Permission: g.Permission,
+			})
 		}
-		if g.Type == "Group" {
-			grantee.URI = g.URI
-		} else {
-			grantee.ID = g.ID
-			grantee.DisplayName = g.DisplayName
-		}
-		grants = append(grants, aclGrantXML{
-			Grantee:    grantee,
-			Permission: g.Permission,
-		})
 	}
 	return accessControlPolicyXML{
 		Xmlns: "http://s3.amazonaws.com/doc/2006-03-01/",

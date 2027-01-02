@@ -1,140 +1,67 @@
-# S3 compatibility testing (ceph/s3-tests)
+# S3 Compatibility Testing (`ceph/s3-tests`)
 
-This directory is **tracked in git** so the whole team can run the same
-AWS-style compatibility suite and review the feature checklist.
+This directory tracks the [ceph/s3-tests](https://github.com/ceph/s3-tests) (MIT)
+harness for `fbs-core`. Upstream tests are not vendored; `run.sh` clones the
+pinned commit (`5b3987116eca0b4b8fa57d6b10f3db57bab196b6`) into `.workdir/` on
+first use.
 
-It wires [ceph/s3-tests](https://github.com/ceph/s3-tests) (MIT) against
-fbs-core. The upstream suite is **not vendored** (large, moves fast); the
-runner clones it into a local workdir on first use.
+## Files
 
-## What’s in git vs local-only
-
-| Path | In git? | Purpose |
-|------|---------|---------|
-| `run.sh` | yes | Build/start fbs-core, provision keys, run suite |
-| `report.sh` | yes | Turn a run log into a feature checklist |
-| `markers.core` | yes | Default pytest filter (machine-readable drop list) |
-| `markers.md` | yes | **Why** each marker is dropped or kept |
-| `patches/` | yes | Cleanup patch for non-versioning servers |
-| `results/checklist.md` | yes | Shared feature checklist (markdown) |
-| `results/checklist.html` | yes | Shared feature checklist (browser) |
-| `results/last-run.log` | **no** (gitignored) | Full pytest log (regenerated locally) |
-| `.workdir/` | **no** (gitignored) | Cloned suite, venv, temp server, DB |
+| Path | In git | Purpose |
+| --- | --- | --- |
+| `run.sh` | yes | Build/start `fbs-core`, provision SigV4 keys, run `ceph/s3-tests` (local venv or Docker) |
+| `report.sh` | yes | Convert a pytest log into Markdown and HTML checklists |
+| `markers.core` | yes | Default marker filter excluding `fails_on_aws` and AWS-only services |
+| `markers.md` | yes | Rationale for each excluded marker |
+| `patches/` | yes | Optional cleanup patch helper |
+| `results/checklist.md` | yes | Latest recorded compatibility checklist (Markdown) |
+| `results/checklist.html` | yes | Latest recorded compatibility checklist (HTML) |
+| `results/last-run.log` | no (gitignored) | Full pytest log from the latest local run |
+| `.workdir/` | no (gitignored) | Cloned suite, venv, temp server binary, and test DB |
 
 ## Prerequisites
 
-- `go`, `git`, `curl`, `jq`, `python3` (+ `venv`)
-- Network access once to clone `ceph/s3-tests` and install Python deps
+- `go`, `git`, `curl`, `jq`, `python3`
+- Either host `python3 -m venv` OR `docker` (`python:3.12-slim`). `run.sh` falls back to Docker automatically when `python3 -m venv` is unavailable, or force Docker with `--docker`.
 
-## Team quick start
+## Quick Start
 
-From the **repository root**:
-
-```bash
-# 1) Run the core compatibility suite (managed temporary server)
-#    --keep preserves data/logs for inspection
-./compat/s3-tests/run.sh --keep
-
-# 2) View results
-#    - Markdown: compat/s3-tests/results/checklist.md
-#    - Browser:  open compat/s3-tests/results/checklist.html
-xdg-open compat/s3-tests/results/checklist.html   # optional
-```
-
-First run is slower (clone + tox env). Later runs reuse `.workdir/`.
-
-### What the runner does
-
-1. Clones/updates `ceph/s3-tests` under `compat/s3-tests/.workdir/s3-tests`
-2. Applies our cleanup patch (versioning-less teardown)
-3. Builds fbs-core and starts it on a free localhost port
-4. Bootstraps an **admin** (main) user and creates **member** alt/tenant keys
-5. Writes `s3tests.conf` and runs pytest via tox with `markers.core`
-6. Stops the server (use `--keep` to retain data/logs under `.workdir/`)
-
-### Useful variants
+From the repository root:
 
 ```bash
-# Single test
-./compat/s3-tests/run.sh -- s3tests/functional/test_s3.py::test_bucket_list_empty
+# Run in-scope ceph/s3-tests against a managed temporary fbs-core server
+./fbs-core/compat/s3-tests/run.sh --keep
 
-# No marker filter (many expected failures)
-./compat/s3-tests/run.sh --full
+# Force Docker Python runtime (useful on hosts without python3-venv)
+./fbs-core/compat/s3-tests/run.sh --docker --keep
 
-# Against an already-running server
-export FBS_S3_TESTS_ENDPOINT=http://127.0.0.1:9000
-export FBS_S3_TESTS_MAIN_ACCESS_KEY='fbsv4_...'
-export FBS_S3_TESTS_MAIN_SECRET_KEY='...'
-export FBS_S3_TESTS_ALT_ACCESS_KEY='fbsv4_...'
-export FBS_S3_TESTS_ALT_SECRET_KEY='...'
-./compat/s3-tests/run.sh --external
+# Run unfiltered (all 887 tests in test_s3.py, test_headers.py, test_utils.py)
+./fbs-core/compat/s3-tests/run.sh --full --docker
+
+# Run a single test
+./fbs-core/compat/s3-tests/run.sh -- s3tests/functional/test_s3.py::test_bucket_list_empty
 ```
 
-Main key should be **admin**. Alt should be a different user (member is fine).
+## Object Ownership Mode
 
-## Reading the checklist
+`fbs-core` defaults to `BucketOwnerEnforced` (matching AWS S3 since 2023).
+Upstream `ceph/s3-tests` assumes buckets accept legacy ACLs by default, so
+`run.sh` starts its temporary server with `--default-object-ownership ObjectWriter`
+unless overridden via `--default-object-ownership BucketOwnerEnforced` or
+`FBS_S3_TESTS_OBJECT_OWNERSHIP`.
 
-`results/checklist.md` / `checklist.html` group tests by feature area:
-
-- Bucket ops, put/get/delete, list, multipart, copy, …
-- ACL, policy, versioning, object lock (mostly expected gaps today)
-
-| Result | Meaning |
-|--------|---------|
-| pass | Matches suite expectation for that case |
-| fail | Bug **or** intentional product gap |
-| error | Fixture/setup failure (e.g. IAM API missing) |
-
-There is no official “% S3 compatible” score. Use the checklist to track
-progress; use `plan/s3-compatibility.md` for product claims.
-
-## Core filter (`markers.core` / `markers.md`)
-
-Default `--core` mode deselects large clusters we do not claim as AWS-compatible
-today. Full rationale lives in **[`markers.md`](./markers.md)**.
-
-| Bucket | Examples | Intent |
-|--------|----------|--------|
-| **Noise** | `fails_on_aws` | Upstream known-bad; not our gap tracker |
-| **Permanent non-goal** | `bucket_policy`, `iam_*`, STS, `abac_test`, `auth_aws2` | AWS control-plane shapes we refuse; mini-IAM is grants via Management API, not these APIs |
-| **Out of scope** | `storage_class`, `s3select`, cloud tier, `s3control` | Single-node / no external services |
-| **Deferred** | `versioning`, `lifecycle*`, `object_lock`, `tagging`, encryption, website, logging, `sns` | Not implemented; re-enable markers when the feature ships |
-
-**Keep (default suite focus):** data-plane CRUD, list, copy, multipart, SigV4 —
-the surface described under “Implemented” in `plan/s3-compatibility.md`.
-
-**Important:** landing mini-IAM grants does **not** mean turning on AWS
-`iam_*` / `bucket_policy` markers. Progress for access control is Management
-grant tests + S3 `AccessDenied` black-box coverage under `go test`.
-
-Many tests are **unmarked** in upstream and still run under `--core`; they will
-fail if the feature is missing. That is useful discovery, not a red CI gate.
-
-Use `--full` to drop the marker filter entirely.
-
-## Environment
+## Environment Variables
 
 | Variable | Meaning |
-|----------|---------|
+| --- | --- |
 | `FBS_S3_TESTS_WORKDIR` | Override workdir (default `.workdir/`) |
 | `FBS_S3_TESTS_REPO` | Suite git URL |
-| `FBS_S3_TESTS_REF` | Suite git ref (default `master`) |
-| `FBS_S3_TESTS_TOX_RECREATE=1` | Force `tox -r` |
-| `FBS_S3_TESTS_ENDPOINT` | External server URL |
+| `FBS_S3_TESTS_REF` | Full commit SHA or ref (default `5b3987116eca0b4b8fa57d6b10f3db57bab196b6`) |
+| `FBS_S3_TESTS_DOCKER=1` | Run pytest inside `python:3.12-slim` container |
+| `FBS_S3_TESTS_OBJECT_OWNERSHIP` | Managed server `--default-object-ownership` (default `ObjectWriter`) |
+| `FBS_S3_TESTS_ENDPOINT` | External server URL for `--external` mode |
 | `FBS_S3_TESTS_MAIN_*` / `ALT_*` / `TENANT_*` | External SigV4 keys |
-
-## Relation to `go test`
-
-| Suite | Role |
-|-------|------|
-| `go test ./...` | CI source of truth for **claimed** fbs-core behavior |
-| `compat/s3-tests` | Shared team tool for AWS-like gap discovery |
-
-Do not treat s3-tests as required CI unless the team later gates on a
-known-good subset.
 
 ## License
 
-ceph/s3-tests is MIT. Running it does not change fbs-core’s license.
-Do not copy upstream test bodies into this repo unless you intend to
-maintain them under this project’s license.
+`ceph/s3-tests` is MIT licensed. Running it does not change `fbs-core`'s GPL-3.0 license.

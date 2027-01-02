@@ -55,7 +55,7 @@ func (h *ObjectHandlers) bucketLifecycle(w http.ResponseWriter, r *http.Request)
 		cfg, e := lifecycle.ParseConfiguration(raw)
 		if e != nil {
 			if errors.Is(e, lifecycle.ErrUnsupported) {
-				WriteS3Error(w, r, 400, codeInvalidRequest, e.Error())
+				WriteS3Error(w, r, 400, codeInvalidArgument, e.Error())
 			} else {
 				WriteS3Error(w, r, 400, codeMalformedXML, messageMalformedXML)
 			}

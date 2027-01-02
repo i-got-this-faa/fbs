@@ -71,6 +71,7 @@ type CompleteMultipartUploadResult struct {
 	ChecksumCRC64NVME string   `xml:"ChecksumCRC64NVME,omitempty"`
 	ChecksumSHA1      string   `xml:"ChecksumSHA1,omitempty"`
 	ChecksumSHA256    string   `xml:"ChecksumSHA256,omitempty"`
+	ChecksumType      string   `xml:"ChecksumType,omitempty"`
 }
 
 // MultipartETag computes the S3-style ETag for a multipart-completed object.
@@ -179,7 +180,7 @@ type GetObjectAttributesResult struct {
 }
 
 type ObjectPartsInfo struct {
-	PartsCount           int               `xml:"TotalPartsCount"`
+	PartsCount           int               `xml:"PartsCount"`
 	PartNumberMarker     int               `xml:"PartNumberMarker,omitempty"`
 	NextPartNumberMarker int               `xml:"NextPartNumberMarker,omitempty"`
 	MaxParts             int               `xml:"MaxParts,omitempty"`

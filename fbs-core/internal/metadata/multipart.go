@@ -438,7 +438,7 @@ func (r *sqliteMultipartUploadRepository) CompleteUpload(ctx context.Context, ob
 			return "", err
 		}
 	} else {
-		if err := snapshotLegacyObject(ctx, conn, obj.BucketName, obj.Key); err != nil {
+		if err := snapshotLegacyObject(ctx, conn, obj.BucketName, obj.Key, false); err != nil {
 			return "", err
 		}
 		replacedPath = ""

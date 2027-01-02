@@ -138,6 +138,10 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 	}
 	h.deleteUploadParts(store, uploadID, bucketName, key)
 
+	checksumType := ""
+	if obj.ChecksumCRC32 != "" || obj.ChecksumCRC32C != "" || obj.ChecksumCRC64NVME != "" || obj.ChecksumSHA1 != "" || obj.ChecksumSHA256 != "" {
+		checksumType = "COMPOSITE"
+	}
 	result := CompleteMultipartUploadResult{
 		Location:          fmt.Sprintf("/%s/%s", bucketName, key),
 		Bucket:            bucketName,
@@ -148,6 +152,7 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 		ChecksumCRC64NVME: obj.ChecksumCRC64NVME,
 		ChecksumSHA1:      obj.ChecksumSHA1,
 		ChecksumSHA256:    obj.ChecksumSHA256,
+		ChecksumType:      checksumType,
 		Xmlns:             "http://s3.amazonaws.com/doc/2006-03-01/",
 	}
 	var respVersionID string

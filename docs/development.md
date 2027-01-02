@@ -31,7 +31,8 @@ internal/setup/          first-start bootstrap API
 internal/storage/        local disk storage engine
 migrations/              SQLite migrations
 scripts/                 regression and compiled-server audit proofs
-compat/s3-tests/         optional ceph/s3-tests runner (not vendored)
+compat/s3-tests/         pinned ceph/s3-tests runner (local venv or Docker)
+compat/client-matrix/    multi-client S3 compatibility matrix (7 clients, HTTP/HTTPS, path/vhost)
 ```
 
 ## Tests
@@ -119,15 +120,17 @@ job runs both scripts and uploads their output as `production-regression-proof`.
 
 Shared team harness under `fbs-core/compat/s3-tests/` (tracked in git). Run these
 commands from the repository root; the script clones
-[ceph/s3-tests](https://github.com/ceph/s3-tests) into a local `.workdir/`
+[ceph/s3-tests](https://github.com/ceph/s3-tests) pinned at commit
+`5b3987116eca0b4b8fa57d6b10f3db57bab196b6` into a local `.workdir/`
 and runs it against a temporary fbs-core process (or an external endpoint).
+When host `python3-venv` is unavailable, `run.sh` automatically falls back to
+Docker (`python:3.12-slim`), or pass `--docker` explicitly.
 
 ```bash
-./fbs-core/compat/s3-tests/run.sh --keep
-# writes results/last-run.log + results/checklist.md + results/checklist.html
-
+./fbs-core/compat/s3-tests/run.sh --docker --keep
+./fbs-core/compat/s3-tests/run.sh --full --docker
 ./fbs-core/compat/s3-tests/run.sh -- s3tests/functional/test_s3.py::test_bucket_list_empty
-./fbs-core/compat/s3-tests/run.sh --full
+./fbs-core/compat/s3-tests/report.sh fbs-core/compat/s3-tests/results/last-run.log
 ```
 
 Open the feature checklist after a run:
@@ -135,15 +138,45 @@ Open the feature checklist after a run:
 - `fbs-core/compat/s3-tests/results/checklist.md`
 - `fbs-core/compat/s3-tests/results/checklist.html`
 
-Default `--core` mode applies `fbs-core/compat/s3-tests/markers.core`. Why each
-marker is dropped or kept is documented in
-[`fbs-core/compat/s3-tests/markers.md`](../fbs-core/compat/s3-tests/markers.md) (mini-IAM grants
-are not AWS IAM/policy/STS — those markers stay excluded). Product scope:
-[`plan/s3-compatibility.md`](../plan/s3-compatibility.md).
+Default `--core` mode applies `fbs-core/compat/s3-tests/markers.core` (excluding
+`fails_on_aws` and AWS-only services). See
+[`fbs-core/compat/s3-tests/markers.md`](../fbs-core/compat/s3-tests/markers.md)
+and [`plan/s3-compatibility.md`](../plan/s3-compatibility.md).
 
-This is discovery and regression against AWS-like expectations, not the CI
-source of truth. Claimed fbs-core behavior is covered by `go test ./...`.
-Full team instructions: [`fbs-core/compat/s3-tests/README.md`](../fbs-core/compat/s3-tests/README.md).
+### Multi-client S3 compatibility matrix
+
+Run all 7 third-party S3 clients (AWS CLI v2, boto3, AWS JS SDK v3, AWS Go SDK v2,
+`minio-go`, `rclone`, and `restic`) with default settings across HTTP and HTTPS,
+path-style and virtual-hosted addressing (`--s3-domain s3.localhost`):
+
+```bash
+./fbs-core/compat/client-matrix/run.sh
+```
+
+See [`fbs-core/compat/client-matrix/README.md`](../fbs-core/compat/client-matrix/README.md).
+
+### Optional CI workflow snippet
+
+To run the multi-client matrix in GitHub Actions (requires a token with `workflow`
+scope to edit `.github/workflows/ci.yml`), add a job alongside `fbs-core-proof`:
+
+```yaml
+  fbs-core-client-matrix:
+    name: fbs-core S3 client matrix
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.fbs_core == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: fbs-core/go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: ./fbs-core/compat/client-matrix/run.sh
+```
 
 The test suite is package-focused and covers:
 

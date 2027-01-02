@@ -351,19 +351,19 @@ func (h *ObjectHandlers) authenticatePostPolicy(w http.ResponseWriter, r *http.R
 	if isV4 {
 		algo := formFieldCI(fields, "x-amz-algorithm")
 		if algo != "AWS4-HMAC-SHA256" || sigV4Cred == "" || sigV4Sig == "" {
-			WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, "Invalid POST policy authentication fields.")
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, "Invalid POST policy authentication fields.")
 			return auth.Principal{}, false
 		}
 		var err error
 		accessKeyID, _, _, _, err = auth.ParseSigV4Credential(sigV4Cred)
 		if err != nil {
-			WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, "Invalid X-Amz-Credential.")
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, "Invalid X-Amz-Credential.")
 			return auth.Principal{}, false
 		}
 	} else if sigV2Key != "" && sigV2Sig != "" && !h.DisableSigV2 {
 		accessKeyID = sigV2Key
 	} else {
-		WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, messageAccessDenied)
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, "Bucket POST must contain valid signature fields.")
 		return auth.Principal{}, false
 	}
 
@@ -390,8 +390,21 @@ func (h *ObjectHandlers) authenticatePostPolicy(w http.ResponseWriter, r *http.R
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid base64 policy document.")
 		return auth.Principal{}, false
 	}
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(policyJSON, &rawMap); err != nil {
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid JSON policy document.")
+		return auth.Principal{}, false
+	}
+	if _, hasExp := rawMap["expiration"]; !hasExp {
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid Policy: missing expiration.")
+		return auth.Principal{}, false
+	}
+	if _, hasCond := rawMap["conditions"]; !hasCond {
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid Policy: missing conditions.")
+		return auth.Principal{}, false
+	}
 	var doc postPolicyDocument
-	if err := json.Unmarshal(policyJSON, &doc); err != nil || doc.Expiration == "" {
+	if err := json.Unmarshal(policyJSON, &doc); err != nil || doc.Expiration == "" || doc.Conditions == nil {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid JSON policy document.")
 		return auth.Principal{}, false
 	}
@@ -405,8 +418,8 @@ func (h *ObjectHandlers) authenticatePostPolicy(w http.ResponseWriter, r *http.R
 		return auth.Principal{}, false
 	}
 
-	if msg, ok := validatePostPolicyConditions(doc.Conditions, bucketName, resolvedKey, fileSize, fields); !ok {
-		WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, msg)
+	if status, code, msg, ok := validatePostPolicyConditions(doc.Conditions, bucketName, resolvedKey, fileSize, fields); !ok {
+		WriteS3Error(w, r, status, code, msg)
 		return auth.Principal{}, false
 	}
 
@@ -418,7 +431,7 @@ func (h *ObjectHandlers) authenticatePostPolicy(w http.ResponseWriter, r *http.R
 	}, true
 }
 
-func validatePostPolicyConditions(conditions []json.RawMessage, bucketName, resolvedKey string, fileSize int64, fields map[string]string) (string, bool) {
+func validatePostPolicyConditions(conditions []json.RawMessage, bucketName, resolvedKey string, fileSize int64, fields map[string]string) (int, string, string, bool) {
 	lookup := make(map[string]string, len(fields)+2)
 	for k, v := range fields {
 		lookup[strings.ToLower(k)] = v
@@ -442,13 +455,13 @@ func validatePostPolicyConditions(conditions []json.RawMessage, bucketName, reso
 		if trimmed[0] == '{' {
 			var obj map[string]string
 			if err := json.Unmarshal(trimmed, &obj); err != nil || len(obj) != 1 {
-				return "Invalid according to Policy: malformed condition object.", false
+				return http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid according to Policy: malformed condition object.", false
 			}
 			for field, want := range obj {
 				lowerField := strings.ToLower(field)
 				covered[lowerField] = true
 				if lookup[lowerField] != want {
-					return fmt.Sprintf("Invalid according to Policy: Policy Condition failed: [\"eq\", \"$%s\", %q]", field, want), false
+					return http.StatusForbidden, codeAccessDenied, fmt.Sprintf("Invalid according to Policy: Policy Condition failed: [\"eq\", \"$%s\", %q]", field, want), false
 				}
 			}
 			continue
@@ -456,43 +469,46 @@ func validatePostPolicyConditions(conditions []json.RawMessage, bucketName, reso
 		if trimmed[0] == '[' {
 			var arr []json.RawMessage
 			if err := json.Unmarshal(trimmed, &arr); err != nil || len(arr) != 3 {
-				return "Invalid according to Policy: malformed condition array.", false
+				return http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid according to Policy: malformed condition array.", false
 			}
 			var op string
 			if err := json.Unmarshal(arr[0], &op); err != nil {
-				return "Invalid according to Policy: malformed condition operator.", false
+				return http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid according to Policy: malformed condition operator.", false
 			}
-			switch strings.ToLower(op) {
+			switch op {
 			case "content-length-range":
 				var minLen, maxLen int64
 				if err := json.Unmarshal(arr[1], &minLen); err != nil {
-					return "Invalid according to Policy: invalid content-length-range min.", false
+					return http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid according to Policy: invalid content-length-range min.", false
 				}
 				if err := json.Unmarshal(arr[2], &maxLen); err != nil {
-					return "Invalid according to Policy: invalid content-length-range max.", false
+					return http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid according to Policy: invalid content-length-range max.", false
 				}
-				if fileSize < minLen || fileSize > maxLen {
-					return "Your proposed upload violates content-length-range policy condition.", false
+				if fileSize < minLen {
+					return http.StatusBadRequest, codeEntityTooSmall, messageEntityTooSmall, false
+				}
+				if fileSize > maxLen {
+					return http.StatusBadRequest, codeEntityTooLarge, "Your proposed upload exceeds the maximum allowed size.", false
 				}
 			case "eq", "starts-with":
 				var fieldRef, want string
 				if err := json.Unmarshal(arr[1], &fieldRef); err != nil || !strings.HasPrefix(fieldRef, "$") {
-					return "Invalid according to Policy: condition field must start with $.", false
+					return http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid according to Policy: condition field must start with $.", false
 				}
 				if err := json.Unmarshal(arr[2], &want); err != nil {
-					return "Invalid according to Policy: condition value must be string.", false
+					return http.StatusBadRequest, codeInvalidPolicyDocument, "Invalid according to Policy: condition value must be string.", false
 				}
 				lowerField := strings.ToLower(strings.TrimPrefix(fieldRef, "$"))
 				covered[lowerField] = true
 				actual := lookup[lowerField]
-				if strings.EqualFold(op, "eq") && actual != want {
-					return fmt.Sprintf("Invalid according to Policy: Policy Condition failed: [\"eq\", %q, %q]", fieldRef, want), false
+				if op == "eq" && actual != want {
+					return http.StatusForbidden, codeAccessDenied, fmt.Sprintf("Invalid according to Policy: Policy Condition failed: [\"eq\", %q, %q]", fieldRef, want), false
 				}
-				if strings.EqualFold(op, "starts-with") && !strings.HasPrefix(actual, want) {
-					return fmt.Sprintf("Invalid according to Policy: Policy Condition failed: [\"starts-with\", %q, %q]", fieldRef, want), false
+				if op == "starts-with" && !strings.HasPrefix(actual, want) {
+					return http.StatusForbidden, codeAccessDenied, fmt.Sprintf("Invalid according to Policy: Policy Condition failed: [\"starts-with\", %q, %q]", fieldRef, want), false
 				}
 			default:
-				return fmt.Sprintf("Invalid according to Policy: unknown operator %q.", op), false
+				return http.StatusBadRequest, codeInvalidPolicyDocument, fmt.Sprintf("Invalid according to Policy: unknown operator %q.", op), false
 			}
 		}
 	}
@@ -503,9 +519,9 @@ func validatePostPolicyConditions(conditions []json.RawMessage, bucketName, reso
 		if strings.HasPrefix(lower, "x-ignore-") || covered[lower] {
 			continue
 		}
-		return fmt.Sprintf("Invalid according to Policy: Extra input fields: %s", k), false
+		return http.StatusForbidden, codeAccessDenied, fmt.Sprintf("Invalid according to Policy: Extra input fields: %s", k), false
 	}
-	return "", true
+	return 0, "", "", true
 }
 
 func formFieldCI(fields map[string]string, name string) string {

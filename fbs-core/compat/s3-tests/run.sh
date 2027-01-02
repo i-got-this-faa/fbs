@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Run ceph/s3-tests against a local fbs-core instance.
 #
-# Default: start a temporary server, provision SigV4 keys, run a core
-# (in-scope) subset of functional tests.
+# Default: start a temporary server, provision SigV4 keys, run the in-scope
+# subset of functional tests (markers.core) pinned to commit
+# 5b3987116eca0b4b8fa57d6b10f3db57bab196b6.
 #
 # Usage:
-#   ./compat/s3-tests/run.sh
-#   ./compat/s3-tests/run.sh --full
-#   ./compat/s3-tests/run.sh -- s3tests/functional/test_s3.py::test_bucket_list_empty
+#   ./fbs-core/compat/s3-tests/run.sh
+#   ./fbs-core/compat/s3-tests/run.sh --docker
+#   ./fbs-core/compat/s3-tests/run.sh --full --docker
+#   ./fbs-core/compat/s3-tests/run.sh -- s3tests/functional/test_s3.py::test_bucket_list_empty
 #   FBS_S3_TESTS_ENDPOINT=http://127.0.0.1:9000 \
 #     FBS_S3_TESTS_MAIN_ACCESS_KEY=... FBS_S3_TESTS_MAIN_SECRET_KEY=... \
 #     FBS_S3_TESTS_ALT_ACCESS_KEY=...  FBS_S3_TESTS_ALT_SECRET_KEY=... \
-#     ./compat/s3-tests/run.sh --external
+#     ./fbs-core/compat/s3-tests/run.sh --external
 #
 set -euo pipefail
 
@@ -20,7 +22,8 @@ MODULE_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 WORKDIR="${FBS_S3_TESTS_WORKDIR:-${SCRIPT_DIR}/.workdir}"
 S3_TESTS_DIR="${WORKDIR}/s3-tests"
 S3_TESTS_REPO="${FBS_S3_TESTS_REPO:-https://github.com/ceph/s3-tests.git}"
-S3_TESTS_REF="${FBS_S3_TESTS_REF:-e3e1c240d}"
+S3_TESTS_REF="${FBS_S3_TESTS_REF:-5b3987116eca0b4b8fa57d6b10f3db57bab196b6}"
+OBJECT_OWNERSHIP="${FBS_S3_TESTS_OBJECT_OWNERSHIP:-ObjectWriter}"
 MARKERS_FILE="${SCRIPT_DIR}/markers.core"
 SERVER_BIN="${WORKDIR}/fbs-server"
 SERVER_LOG="${WORKDIR}/fbs-server.log"
@@ -30,6 +33,7 @@ VENV_DIR="${WORKDIR}/venv"
 MODE="core"       # core | full
 EXTERNAL=0
 KEEP_WORKDIR=0
+USE_DOCKER="${FBS_S3_TESTS_DOCKER:-0}"
 PYTEST_ARGS=()
 
 log() { printf '==> %s\n' "$*"; }
@@ -40,19 +44,23 @@ usage() {
 Run ceph/s3-tests against fbs-core.
 
 Options:
-  --core            Core marker filter (default). See markers.core.
-  --full            No marker filter; run whatever is selected by pytest args.
-  --external        Do not start fbs-core; use FBS_S3_TESTS_* endpoint/keys.
-  --keep            Keep workdir (server data, logs, conf) after exit.
-  -h, --help        Show this help.
+  --core                             Core marker filter (default). See markers.core.
+  --full                             No marker filter; run test_s3.py, test_headers.py, test_utils.py.
+  --docker                           Run pytest inside python:3.12-slim container.
+  --default-object-ownership <mode>  Bucket ownership default for managed server (default: ObjectWriter).
+  --external                         Do not start fbs-core; use FBS_S3_TESTS_* endpoint/keys.
+  --keep                             Keep workdir (server data, logs, conf) after exit.
+  -h, --help                         Show this help.
 
-Any arguments after -- are passed to pytest (via tox).
+Any arguments after -- are passed directly to pytest.
 
 Environment:
-  FBS_S3_TESTS_WORKDIR   Working directory (default: compat/s3-tests/.workdir)
-  FBS_S3_TESTS_REPO      s3-tests git URL
-  FBS_S3_TESTS_REF       git ref/branch/tag (default: master)
-  FBS_S3_TESTS_ENDPOINT  External mode endpoint, e.g. http://127.0.0.1:9000
+  FBS_S3_TESTS_WORKDIR           Working directory (default: compat/s3-tests/.workdir)
+  FBS_S3_TESTS_REPO              s3-tests git URL
+  FBS_S3_TESTS_REF               Pinned full commit SHA or ref (default: 5b3987116eca0b4b8fa57d6b10f3db57bab196b6)
+  FBS_S3_TESTS_DOCKER            Set to 1 to force Docker execution
+  FBS_S3_TESTS_OBJECT_OWNERSHIP  Managed server default object ownership (default: ObjectWriter)
+  FBS_S3_TESTS_ENDPOINT          External mode endpoint, e.g. http://127.0.0.1:9000
   FBS_S3_TESTS_MAIN_ACCESS_KEY / FBS_S3_TESTS_MAIN_SECRET_KEY
   FBS_S3_TESTS_ALT_ACCESS_KEY  / FBS_S3_TESTS_ALT_SECRET_KEY
   FBS_S3_TESTS_TENANT_ACCESS_KEY / FBS_S3_TESTS_TENANT_SECRET_KEY  (optional)
@@ -63,6 +71,8 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --core) MODE="core"; shift ;;
     --full) MODE="full"; shift ;;
+    --docker) USE_DOCKER=1; shift ;;
+    --default-object-ownership) OBJECT_OWNERSHIP="$2"; shift 2 ;;
     --external) EXTERNAL=1; shift ;;
     --keep) KEEP_WORKDIR=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -92,7 +102,6 @@ cleanup() {
     wait "${SERVER_PID}" 2>/dev/null || true
   fi
   if [[ "${KEEP_WORKDIR}" -eq 0 && "${EXTERNAL}" -eq 0 ]]; then
-    # Keep logs/conf on failure for debugging.
     if [[ "${code}" -eq 0 ]]; then
       rm -rf "${WORKDIR}/data" "${WORKDIR}/fbs.db" "${WORKDIR}/fbs.db-shm" "${WORKDIR}/fbs.db-wal" 2>/dev/null || true
     fi
@@ -102,25 +111,25 @@ cleanup() {
 trap cleanup EXIT
 
 clone_s3_tests() {
-  if [[ -d "${S3_TESTS_DIR}/.git" ]]; then
-    log "updating s3-tests at ${S3_TESTS_DIR} (ref ${S3_TESTS_REF})"
-    git -C "${S3_TESTS_DIR}" fetch --depth 1 origin "${S3_TESTS_REF}"
-    git -C "${S3_TESTS_DIR}" reset --hard FETCH_HEAD
-  else
-    log "cloning s3-tests (${S3_TESTS_REPO} @ ${S3_TESTS_REF})"
+  if [[ ! -d "${S3_TESTS_DIR}/.git" ]]; then
+    log "initializing s3-tests at ${S3_TESTS_DIR}"
     rm -rf "${S3_TESTS_DIR}"
-    if ! git clone --depth 1 --branch "${S3_TESTS_REF}" "${S3_TESTS_REPO}" "${S3_TESTS_DIR}"; then
-      git clone --depth 1 "${S3_TESTS_REPO}" "${S3_TESTS_DIR}"
-      git -C "${S3_TESTS_DIR}" fetch --depth 1 origin "${S3_TESTS_REF}" || true
-      git -C "${S3_TESTS_DIR}" reset --hard FETCH_HEAD 2>/dev/null || true
-    fi
+    mkdir -p "${S3_TESTS_DIR}"
+    git -C "${S3_TESTS_DIR}" init -q
+    git -C "${S3_TESTS_DIR}" remote add origin "${S3_TESTS_REPO}"
   fi
-
-  # setup/teardown empties buckets via ListObjectVersions; fbs-core returns
-  # NotImplemented. Patch cleanup to fall back to ListObjectsV2.
-  log "applying fbs-core cleanup patch (no versioning)"
-  python3 "${SCRIPT_DIR}/patches/apply-nuke-fallback.py" \
-    "${S3_TESTS_DIR}/s3tests/functional/__init__.py"
+  local current_sha=""
+  current_sha="$(git -C "${S3_TESTS_DIR}" rev-parse HEAD 2>/dev/null || true)"
+  if [[ "${current_sha}" != "${S3_TESTS_REF}" ]]; then
+    log "fetching s3-tests ref ${S3_TESTS_REF}"
+    git -C "${S3_TESTS_DIR}" fetch --depth 1 origin "${S3_TESTS_REF}" \
+      || die "failed to fetch s3-tests ref ${S3_TESTS_REF}; use a full 40-character SHA, branch, or tag"
+    git -C "${S3_TESTS_DIR}" checkout -q --detach FETCH_HEAD
+  fi
+  git -C "${S3_TESTS_DIR}" checkout -q -- .
+  local resolved
+  resolved="$(git -C "${S3_TESTS_DIR}" rev-parse HEAD)"
+  log "s3-tests pinned at ${resolved}"
 }
 
 build_server() {
@@ -180,8 +189,6 @@ write_conf() {
   local is_secure="${15:-False}"
   local ssl_verify="${16:-False}"
 
-  # ConfigParser-safe: values with special characters are fine as long as they
-  # are not multi-line. SigV4 secrets from fbs-core are single-line.
   cat >"${CONF_PATH}" <<EOF
 [DEFAULT]
 host = ${host}
@@ -217,8 +224,6 @@ access_key = ${tenant_ak}
 secret_key = ${tenant_sk}
 tenant = fbs
 
-# IAM/STS sections are required by s3-tests config parsing even when those
-# tests are excluded. Credentials reuse the main admin key; IAM tests fail.
 [iam]
 email = iam@fbs.local
 user_id = ${main_uid}
@@ -251,12 +256,12 @@ start_managed_server() {
   rm -f "${db_path}" "${db_path}-shm" "${db_path}-wal"
   mkdir -p "${data_dir}"
 
-  log "starting fbs-core on 127.0.0.1:${port}"
-  # Generous timeouts so large multipart/object tests are not cut off by defaults.
+  log "starting fbs-core on 127.0.0.1:${port} (default-object-ownership=${OBJECT_OWNERSHIP})"
   "${SERVER_BIN}" \
     --http-addr "127.0.0.1:${port}" \
     --data-dir "${data_dir}" \
     --db-path "${db_path}" \
+    --default-object-ownership "${OBJECT_OWNERSHIP}" \
     --read-timeout 5m \
     --write-timeout 10m \
     --idle-timeout 5m \
@@ -322,7 +327,6 @@ use_external_server() {
   [[ -n "${main_ak}" && -n "${main_sk}" ]] || die "external mode needs FBS_S3_TESTS_MAIN_ACCESS_KEY/SECRET_KEY"
   [[ -n "${alt_ak}" && -n "${alt_sk}" ]] || die "external mode needs FBS_S3_TESTS_ALT_ACCESS_KEY/SECRET_KEY"
 
-  # Parse host/port/scheme from endpoint (http://host:port or https://host:port)
   local parsed
   parsed="$(python3 - "$endpoint" <<'PY'
 from urllib.parse import urlparse
@@ -355,76 +359,89 @@ PY
   ENDPOINT_DISPLAY="${endpoint}"
 }
 
-setup_python() {
-  log "preparing Python venv + tox"
+detect_python_runtime() {
+  if [[ "${USE_DOCKER}" == "1" ]]; then
+    need_cmd docker
+    return
+  fi
+  if python3 -m venv --help >/dev/null 2>&1 && python3 -c 'import ensurepip' >/dev/null 2>&1; then
+    return
+  fi
+  if command -v docker >/dev/null 2>&1; then
+    log "host python3-venv unavailable; falling back to Docker (python:3.12-slim)"
+    USE_DOCKER=1
+    return
+  fi
+  die "neither python3-venv nor docker is available to run ceph/s3-tests"
+}
+
+setup_python_venv() {
+  log "preparing Python venv"
   if [[ ! -d "${VENV_DIR}" ]]; then
     python3 -m venv "${VENV_DIR}"
   fi
   # shellcheck disable=SC1091
   source "${VENV_DIR}/bin/activate"
   python -m pip install -q --upgrade pip
-  python -m pip install -q tox
+  python -m pip install -q -r "${S3_TESTS_DIR}/requirements.txt" pytest pytest-timeout
 }
 
 source "${SCRIPT_DIR}/lib/marker-expr.sh"
 
 run_tests() {
-  # shellcheck disable=SC1091
-  source "${VENV_DIR}/bin/activate"
-  cd "${S3_TESTS_DIR}"
-
-  local args=()
+  local args=(-v -p no:cacheprovider --timeout=60 -o addopts="")
   if [[ "${MODE}" == "core" ]]; then
-    if [[ ! -f "${MARKERS_FILE}" ]]; then
-      die "missing markers file: ${MARKERS_FILE}"
-    fi
+    [[ -f "${MARKERS_FILE}" ]] || die "missing markers file: ${MARKERS_FILE}"
     local expr
     expr="$(build_marker_expr "${MARKERS_FILE}")"
     args+=(-m "${expr}")
-    # Default path: boto3 functional suite. IAM/STS modules excluded by markers
-    # and by not selecting those files when no explicit pytest args are given.
-    if [[ ${#PYTEST_ARGS[@]} -eq 0 ]]; then
-      args+=(s3tests/functional/test_s3.py s3tests/functional/test_headers.py s3tests/functional/test_utils.py)
-    fi
   fi
   if [[ ${#PYTEST_ARGS[@]} -gt 0 ]]; then
     args+=("${PYTEST_ARGS[@]}")
-  elif [[ "${MODE}" == "full" ]]; then
-    args+=(s3tests/functional)
-  fi
-
-  log "endpoint: ${ENDPOINT_DISPLAY}"
-  log "config:   ${CONF_PATH}"
-  log "mode:     ${MODE}"
-  log "running:  tox -- ${args[*]}"
-
-  export S3TEST_CONF="${CONF_PATH}"
-  export S3_USE_SIGV4=1
-  # tox reuses env; force recreate if requirements change via FBS_S3_TESTS_TOX_RECREATE=1
-  local tox_extra=()
-  if [[ "${FBS_S3_TESTS_TOX_RECREATE:-0}" == "1" ]]; then
-    tox_extra+=(-r)
+  else
+    args+=(s3tests/functional/test_s3.py s3tests/functional/test_headers.py s3tests/functional/test_utils.py)
   fi
 
   local results_dir="${SCRIPT_DIR}/results"
   local run_log="${results_dir}/last-run.log"
   mkdir -p "${results_dir}"
 
+  log "endpoint: ${ENDPOINT_DISPLAY}"
+  log "config:   ${CONF_PATH}"
+  log "mode:     ${MODE} (docker=${USE_DOCKER})"
+
+  local pytest_status=0
   set +e
-  tox "${tox_extra[@]}" -- "${args[@]}" 2>&1 | tee "${run_log}"
-  local tox_status=${PIPESTATUS[0]}
+  if [[ "${USE_DOCKER}" == "1" ]]; then
+    docker run --rm --network host \
+      -v "${S3_TESTS_DIR}:/suite:ro" \
+      -v "${WORKDIR}:/w:ro" \
+      -w /suite \
+      -e S3TEST_CONF=/w/s3tests.conf \
+      -e S3_USE_SIGV4=1 \
+      python:3.12-slim sh -c '
+        pip install -q -r requirements.txt pytest pytest-timeout >/dev/null 2>&1 &&
+        exec python -m pytest "$@"
+      ' -- "${args[@]}" 2>&1 | tee "${run_log}"
+    pytest_status=${PIPESTATUS[0]}
+  else
+    # shellcheck disable=SC1091
+    source "${VENV_DIR}/bin/activate"
+    (
+      cd "${S3_TESTS_DIR}"
+      export S3TEST_CONF="${CONF_PATH}"
+      export S3_USE_SIGV4=1
+      python -m pytest "${args[@]}"
+    ) 2>&1 | tee "${run_log}"
+    pytest_status=${PIPESTATUS[0]}
+  fi
   set -e
 
-  if [[ -x "${SCRIPT_DIR}/report.sh" ]]; then
-    log "building feature checklist → ${results_dir}/checklist.{md,html}"
-    "${SCRIPT_DIR}/report.sh" "${run_log}" || log "warning: report.sh failed (checklist not updated)"
-  fi
-
   log "run log:  ${run_log}"
-  log "checklist: ${results_dir}/checklist.md  (and checklist.html)"
-  return "${tox_status}"
+  return "${pytest_status}"
 }
 
+detect_python_runtime
 clone_s3_tests
 if [[ "${EXTERNAL}" -eq 1 ]]; then
   use_external_server
@@ -432,6 +449,8 @@ else
   build_server
   start_managed_server
 fi
-setup_python
+if [[ "${USE_DOCKER}" != "1" ]]; then
+  setup_python_venv
+fi
 run_tests
 log "done"
