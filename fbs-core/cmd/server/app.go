@@ -61,11 +61,14 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 	if drive != nil {
 		store = &driveDisk{DiskEngine: store, drive: drive}
 	}
+	sigv4UserRepo := metadata.NewSigV4UserRepository(db)
 	app := &app{
 		objects: &s3.ObjectHandlers{
 			Lifecycle:         metadata.NewLifecycleRepository(db, cache),
 			OnlineTransitions: onlineTransitions,
 			Users:             userRepo,
+			SigV4Users:        sigv4UserRepo,
+			DisableSigV2:      cfg.DisableSigV2,
 			Buckets:           bucketRepo,
 			Objects:           objectRepo,
 			Activity:          activityRepo,
@@ -96,7 +99,7 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 			Bootstrap: metadata.NewBootstrapRepository(db),
 			Config:    cfg,
 		},
-		authChain:        newAuthChain(cfg.DevMode, userRepo, metadata.NewSigV4UserRepository(db)),
+		authChain:        newAuthChain(cfg.DevMode, cfg.DisableSigV2, userRepo, sigv4UserRepo),
 		bootstrap:        metadata.NewBootstrapRepository(db),
 		multipartUploads: multipartRepo,
 	}
@@ -118,7 +121,7 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 
 // newAuthChain builds the authenticator chain shared by the S3 and Management
 // APIs. The dev authenticator, when enabled, runs first so it short-circuits.
-func newAuthChain(devMode bool, users metadata.UserRepository, sigv4Users metadata.SigV4UserRepository) *auth.ChainAuthenticator {
+func newAuthChain(devMode, disableSigV2 bool, users metadata.UserRepository, sigv4Users metadata.SigV4UserRepository) *auth.ChainAuthenticator {
 	var authenticators []auth.Authenticator
 	if devMode {
 		authenticators = append(authenticators, &auth.DevAuthenticator{})
@@ -127,6 +130,9 @@ func newAuthChain(devMode bool, users metadata.UserRepository, sigv4Users metada
 		&auth.BearerAuthenticator{Repo: users},
 		&auth.SigV4Authenticator{Repo: sigv4Users},
 	)
+	if !disableSigV2 {
+		authenticators = append(authenticators, &auth.SigV2Authenticator{Repo: sigv4Users})
+	}
 	return &auth.ChainAuthenticator{Authenticators: authenticators}
 }
 

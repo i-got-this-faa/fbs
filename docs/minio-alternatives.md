@@ -23,7 +23,7 @@ This page compares how they differ in architecture, footprint, features, and lic
 | **Storage backend** | Local disk (opaque UUID files) + SQLite *(plus optional NAS / Glacier tiers)* | Custom local blocks + metadata DB | Master, volume, and filer servers | Local/distributed erasure-coded storage |
 | **Replication / HA** | No (rely on disk + backups) | Yes (multi-node / multi-site) | Yes (replication & erasure coding) | Yes (replication & erasure coding) |
 | **Built-in Web UI** | Optional (`fbs-web` in full image; omitted in `fbs-core`) | No (CLI / admin API; third-party UIs exist) | Yes | Yes |
-| **S3 addressing** | Path-style only (`us-east-1`) | Path-style & virtual-host | Path-style & virtual-host | Path-style & virtual-host |
+| **S3 addressing** | Path-style & virtual-host (`--s3-domain`) | Path-style & virtual-host | Path-style & virtual-host | Path-style & virtual-host |
 | **Versioning** | No (`ListObjectVersions` stub only) | No (`GetBucketVersioning` stub only) | Yes | Yes |
 | **Object Lock (WORM)** | No | No | API supported *(verify enforcement for your version)* | Yes |
 | **Access control** | Roles, bucket owners, per-bucket/prefix grants via Management API | Per-bucket key grants (`read`/`write`/`owner`) via CLI/API | IAM, STS, and bucket policies | IAM and bucket policies |

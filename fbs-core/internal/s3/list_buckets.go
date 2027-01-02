@@ -1,9 +1,11 @@
 package s3
 
 import (
+	"encoding/base64"
 	"encoding/xml"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
@@ -11,11 +13,18 @@ import (
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
 )
 
+const (
+	defaultMaxBuckets = 10000
+	maxAllowedBuckets = 10000
+)
+
 type listAllMyBucketsResult struct {
-	XMLName xml.Name        `xml:"ListAllMyBucketsResult"`
-	Xmlns   string          `xml:"xmlns,attr"`
-	Owner   bucketListOwner `xml:"Owner"`
-	Buckets bucketList      `xml:"Buckets"`
+	XMLName           xml.Name        `xml:"ListAllMyBucketsResult"`
+	Xmlns             string          `xml:"xmlns,attr"`
+	Owner             bucketListOwner `xml:"Owner"`
+	Buckets           bucketList      `xml:"Buckets"`
+	ContinuationToken string          `xml:"ContinuationToken,omitempty"`
+	Prefix            string          `xml:"Prefix,omitempty"`
 }
 
 type bucketListOwner struct {
@@ -39,11 +48,57 @@ func (h *ObjectHandlers) ListBuckets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	q := r.URL.Query()
+	maxBuckets := defaultMaxBuckets
+	if rawMax := strings.TrimSpace(q.Get("max-buckets")); rawMax != "" {
+		parsed, err := strconv.Atoi(rawMax)
+		if err != nil || parsed < 1 || parsed > maxAllowedBuckets {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, messageInvalidArgument)
+			return
+		}
+		maxBuckets = parsed
+	}
+
+	prefix := q.Get("prefix")
+	startAfter := ""
+	if rawToken := strings.TrimSpace(q.Get("continuation-token")); rawToken != "" {
+		decoded, err := base64.RawURLEncoding.DecodeString(rawToken)
+		if err != nil || len(decoded) == 0 || len(decoded) > 256 {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, messageInvalidArgument)
+			return
+		}
+		startAfter = string(decoded)
+	}
+
 	buckets, err := h.listBucketsForPrincipal(r, principal)
 	if err != nil {
 		h.logError("list buckets", err, "", "", "")
 		WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
 		return
+	}
+
+	// Paginated ListBuckets orders lexicographically by bucket name per AWS S3.
+	if q.Has("max-buckets") || q.Has("continuation-token") || prefix != "" {
+		slices.SortFunc(buckets, func(a, b metadata.Bucket) int {
+			return strings.Compare(a.Name, b.Name)
+		})
+	}
+
+	filtered := make([]metadata.Bucket, 0, len(buckets))
+	for _, b := range buckets {
+		if prefix != "" && !strings.HasPrefix(b.Name, prefix) {
+			continue
+		}
+		if startAfter != "" && b.Name <= startAfter {
+			continue
+		}
+		filtered = append(filtered, b)
+	}
+
+	nextToken := ""
+	if len(filtered) > maxBuckets {
+		filtered = filtered[:maxBuckets]
+		nextToken = base64.RawURLEncoding.EncodeToString([]byte(filtered[len(filtered)-1].Name))
 	}
 
 	result := listAllMyBucketsResult{
@@ -52,9 +107,11 @@ func (h *ObjectHandlers) ListBuckets(w http.ResponseWriter, r *http.Request) {
 			ID:          principal.UserID,
 			DisplayName: principal.DisplayName,
 		},
-		Buckets: bucketList{Buckets: make([]bucketListEntry, 0, len(buckets))},
+		Buckets:           bucketList{Buckets: make([]bucketListEntry, 0, len(filtered))},
+		ContinuationToken: nextToken,
+		Prefix:            prefix,
 	}
-	for _, bucket := range buckets {
+	for _, bucket := range filtered {
 		result.Buckets.Buckets = append(result.Buckets.Buckets, bucketListEntry{
 			Name:         bucket.Name,
 			CreationDate: bucket.CreatedAt.UTC().Format("2006-01-02T15:04:05.000Z"),

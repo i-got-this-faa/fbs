@@ -2,6 +2,7 @@ use crate::config::Config;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 use ureq::Agent;
@@ -9,6 +10,18 @@ use ureq::http::Response;
 use url::Url;
 
 const MAX_SHARE_TTL_SECONDS: u64 = 100 * 365 * 24 * 60 * 60;
+const MULTIPART_THRESHOLD_BYTES: u64 = 8 * 1024 * 1024;
+const MULTIPART_PART_SIZE_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Debug, Default)]
+pub struct ObjectHeaders {
+    pub content_type: String,
+    pub cache_control: Option<String>,
+    pub content_encoding: Option<String>,
+    pub content_disposition: Option<String>,
+    pub content_language: Option<String>,
+    pub user_metadata: Vec<(String, String)>,
+}
 
 pub struct FbsClient {
     base_url: Url,
@@ -122,6 +135,22 @@ impl FbsClient {
         lifetime: LinkLifetime,
         alias: Option<&str>,
     ) -> Result<ShareLinkResult> {
+        let headers = ObjectHeaders {
+            content_type: content_type.to_owned(),
+            ..ObjectHeaders::default()
+        };
+        self.upload_with_headers(file_path, bucket, key, &headers, lifetime, alias)
+    }
+
+    pub fn upload_with_headers(
+        &self,
+        file_path: &Path,
+        bucket: &str,
+        key: &str,
+        headers: &ObjectHeaders,
+        lifetime: LinkLifetime,
+        alias: Option<&str>,
+    ) -> Result<ShareLinkResult> {
         validate_bucket(bucket)?;
         validate_key(key)?;
         if let Some(alias) = alias {
@@ -130,7 +159,7 @@ impl FbsClient {
         let expires = resolve_lifetime(lifetime)?;
 
         self.ensure_bucket(bucket)?;
-        self.put_object(file_path, bucket, key, content_type)?;
+        self.put_object(file_path, bucket, key, headers)?;
         self.request_share_link(bucket, key, expires, alias)
     }
 
@@ -255,7 +284,7 @@ impl FbsClient {
         file_path: &Path,
         bucket: &str,
         key: &str,
-        content_type: &str,
+        headers: &ObjectHeaders,
     ) -> Result<()> {
         let file = File::open(file_path)
             .with_context(|| format!("failed to open {}", file_path.display()))?;
@@ -264,13 +293,19 @@ impl FbsClient {
             .with_context(|| format!("failed to stat {}", file_path.display()))?
             .len();
 
+        if length > MULTIPART_THRESHOLD_BYTES {
+            return self.put_object_multipart(file, length, bucket, key, headers);
+        }
+
         let url = self.object_url(bucket, key)?;
-        let response = self
+        let mut req = self
             .agent
             .put(url.as_str())
             .header("Authorization", &self.auth_header)
-            .header("Content-Type", content_type)
-            .header("Content-Length", &length.to_string())
+            .header("Content-Type", &headers.content_type)
+            .header("Content-Length", &length.to_string());
+        req = apply_object_headers(req, headers);
+        let response = req
             .send(ureq::SendBody::from_owned_reader(file))
             .with_context(|| format!("failed to upload {}", file_path.display()))?;
 
@@ -278,6 +313,121 @@ impl FbsClient {
             return Ok(());
         }
         Err(response_error(response, "upload failed"))
+    }
+
+    fn put_object_multipart(
+        &self,
+        mut file: File,
+        length: u64,
+        bucket: &str,
+        key: &str,
+        headers: &ObjectHeaders,
+    ) -> Result<()> {
+        let part_size = ((length.div_ceil(10_000)) as usize).max(MULTIPART_PART_SIZE_BYTES);
+        let mut init_url = self.object_url(bucket, key)?;
+        init_url.set_query(Some("uploads"));
+
+        let mut init_req = self
+            .agent
+            .post(init_url.as_str())
+            .header("Authorization", &self.auth_header)
+            .header("Content-Type", &headers.content_type);
+        init_req = apply_object_headers(init_req, headers);
+        let mut init_resp = init_req
+            .send_empty()
+            .context("failed to initiate multipart upload")?;
+        if !init_resp.status().is_success() {
+            return Err(response_error(
+                init_resp,
+                "failed to initiate multipart upload",
+            ));
+        }
+        let init_xml = init_resp
+            .body_mut()
+            .read_to_string()
+            .context("failed to read multipart initiate response")?;
+        let upload_id = extract_xml_tag(&init_xml, "UploadId")
+            .context("multipart initiate response did not contain UploadId")?;
+
+        let result = self.upload_parts_and_complete(&mut file, bucket, key, &upload_id, part_size);
+        if result.is_err() {
+            let _ = self.abort_multipart(bucket, key, &upload_id);
+        }
+        result
+    }
+
+    fn upload_parts_and_complete(
+        &self,
+        file: &mut File,
+        bucket: &str,
+        key: &str,
+        upload_id: &str,
+        part_size: usize,
+    ) -> Result<()> {
+        let mut completed = Vec::new();
+        let mut part_number = 1usize;
+        let mut buffer = vec![0u8; part_size];
+
+        loop {
+            let read_bytes = read_full_chunk(file, &mut buffer)?;
+            if read_bytes == 0 {
+                break;
+            }
+            let mut part_url = self.object_url(bucket, key)?;
+            {
+                let mut q = part_url.query_pairs_mut();
+                q.append_pair("partNumber", &part_number.to_string());
+                q.append_pair("uploadId", upload_id);
+            }
+            let resp = self
+                .agent
+                .put(part_url.as_str())
+                .header("Authorization", &self.auth_header)
+                .header("Content-Length", &read_bytes.to_string())
+                .send(&buffer[..read_bytes])
+                .with_context(|| format!("failed to upload multipart part {part_number}"))?;
+            if !resp.status().is_success() {
+                return Err(response_error(resp, "failed to upload multipart part"));
+            }
+            let etag = resp
+                .headers()
+                .get("ETag")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned)
+                .with_context(|| format!("part {part_number} response missing ETag"))?;
+            completed.push((part_number, etag));
+            part_number += 1;
+        }
+
+        let complete_xml = build_complete_multipart_xml(&completed);
+        let mut complete_url = self.object_url(bucket, key)?;
+        complete_url
+            .query_pairs_mut()
+            .append_pair("uploadId", upload_id);
+        let resp = self
+            .agent
+            .post(complete_url.as_str())
+            .header("Authorization", &self.auth_header)
+            .header("Content-Type", "application/xml")
+            .send(complete_xml.as_bytes())
+            .context("failed to complete multipart upload")?;
+        if !resp.status().is_success() {
+            return Err(response_error(resp, "failed to complete multipart upload"));
+        }
+        Ok(())
+    }
+
+    fn abort_multipart(&self, bucket: &str, key: &str, upload_id: &str) -> Result<()> {
+        let mut abort_url = self.object_url(bucket, key)?;
+        abort_url
+            .query_pairs_mut()
+            .append_pair("uploadId", upload_id);
+        let _ = self
+            .agent
+            .delete(abort_url.as_str())
+            .header("Authorization", &self.auth_header)
+            .call();
+        Ok(())
     }
 
     fn request_share_link(
@@ -320,6 +470,66 @@ impl FbsClient {
     fn url(&self, segments: &[&str]) -> Result<Url> {
         build_url(&self.base_url, segments)
     }
+}
+
+fn apply_object_headers<B>(
+    mut req: ureq::RequestBuilder<B>,
+    headers: &ObjectHeaders,
+) -> ureq::RequestBuilder<B> {
+    if let Some(ref value) = headers.cache_control {
+        req = req.header("Cache-Control", value);
+    }
+    if let Some(ref value) = headers.content_encoding {
+        req = req.header("Content-Encoding", value);
+    }
+    if let Some(ref value) = headers.content_disposition {
+        req = req.header("Content-Disposition", value);
+    }
+    if let Some(ref value) = headers.content_language {
+        req = req.header("Content-Language", value);
+    }
+    for (k, v) in &headers.user_metadata {
+        req = req.header(&format!("x-amz-meta-{k}"), v);
+    }
+    req
+}
+
+fn read_full_chunk(file: &mut File, buf: &mut [u8]) -> Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        let n = file
+            .read(&mut buf[filled..])
+            .context("failed to read upload chunk")?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    Ok(filled)
+}
+
+fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&close)? + start;
+    let value = xml[start..end].trim();
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_owned())
+    }
+}
+
+fn build_complete_multipart_xml(parts: &[(usize, String)]) -> String {
+    let mut out = String::from("<CompleteMultipartUpload>");
+    for (num, etag) in parts {
+        out.push_str(&format!(
+            "<Part><PartNumber>{num}</PartNumber><ETag>{etag}</ETag></Part>"
+        ));
+    }
+    out.push_str("</CompleteMultipartUpload>");
+    out
 }
 
 fn build_url(base_url: &Url, segments: &[&str]) -> Result<Url> {
@@ -503,6 +713,16 @@ mod tests {
             "object not found"
         );
         assert_eq!(parse_error_message("plain text", "fallback"), "fallback");
+    }
+
+    #[test]
+    fn multipart_xml_helpers_parse_and_build() {
+        let xml = r#"<InitiateMultipartUploadResult><UploadId>up-123</UploadId></InitiateMultipartUploadResult>"#;
+        assert_eq!(extract_xml_tag(xml, "UploadId").as_deref(), Some("up-123"));
+        assert_eq!(
+            build_complete_multipart_xml(&[(1, "\"abc\"".into()), (2, "\"def\"".into())]),
+            r#"<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"abc"</ETag></Part><Part><PartNumber>2</PartNumber><ETag>"def"</ETag></Part></CompleteMultipartUpload>"#
+        );
     }
 
     #[test]

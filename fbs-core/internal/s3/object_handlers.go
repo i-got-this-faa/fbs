@@ -27,8 +27,10 @@ import (
 type ObjectHandlers struct {
 	Lifecycle         *metadata.LifecycleRepository
 	OnlineTransitions bool
-	Users             metadata.UserRepository
-	Buckets           metadata.BucketRepository
+	Users            metadata.UserRepository
+	SigV4Users       metadata.SigV4UserRepository
+	DisableSigV2     bool
+	Buckets          metadata.BucketRepository
 	Objects           metadata.ObjectRepository
 	Activity          metadata.ActivityRepository
 	MultipartUploads  metadata.MultipartUploadRepository
@@ -53,6 +55,57 @@ type ObjectHandlers struct {
 
 	uploadLocksMu sync.Mutex
 	uploadLocks   map[string]*uploadLock
+
+	completedMu    sync.Mutex
+	completedMap   map[string]completedUploadRecord
+	completedOrder []string
+}
+
+type completedUploadRecord struct {
+	bucketName string
+	key        string
+	partsKey   string
+	result     CompleteMultipartUploadResult
+}
+
+func (h *ObjectHandlers) recordCompletedUpload(uploadID, bucketName, key, partsKey string, res CompleteMultipartUploadResult) {
+	const maxCompletedCache = 256
+	h.completedMu.Lock()
+	defer h.completedMu.Unlock()
+	if h.completedMap == nil {
+		h.completedMap = make(map[string]completedUploadRecord, maxCompletedCache)
+	}
+	if _, exists := h.completedMap[uploadID]; !exists {
+		if len(h.completedOrder) >= maxCompletedCache {
+			evict := h.completedOrder[0]
+			h.completedOrder = h.completedOrder[1:]
+			delete(h.completedMap, evict)
+		}
+		h.completedOrder = append(h.completedOrder, uploadID)
+	}
+	h.completedMap[uploadID] = completedUploadRecord{
+		bucketName: bucketName,
+		key:        key,
+		partsKey:   partsKey,
+		result:     res,
+	}
+}
+
+func (h *ObjectHandlers) hasCompletedUpload(uploadID, bucketName, key string) bool {
+	h.completedMu.Lock()
+	defer h.completedMu.Unlock()
+	rec, ok := h.completedMap[uploadID]
+	return ok && rec.bucketName == bucketName && rec.key == key
+}
+
+func (h *ObjectHandlers) lookupCompletedUpload(uploadID, bucketName, key, partsKey string) (CompleteMultipartUploadResult, bool) {
+	h.completedMu.Lock()
+	defer h.completedMu.Unlock()
+	rec, ok := h.completedMap[uploadID]
+	if !ok || rec.bucketName != bucketName || rec.key != key || rec.partsKey != partsKey {
+		return CompleteMultipartUploadResult{}, false
+	}
+	return rec.result, true
 }
 
 // parseMetadataHeaders extracts x-amz-meta-* headers from the request.
@@ -134,14 +187,45 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	storagePath, size, err := storage.WriteForClass(r.Context(), h.Storage, storageClass, bucketName, key, pipeline.Reader(r.Body))
+	var bodyReader io.Reader = r.Body
+	var chunked *awsChunkedReader
+	if isAWSChunkedRequest(r) {
+		chunked, err = newAWSChunkedReader(r)
+		if err != nil {
+			if errors.Is(err, errChunkSignatureFailed) {
+				WriteS3Error(w, r, http.StatusForbidden, codeSignatureDoesNotMatch, "The request signature we calculated does not match the signature you provided.")
+				return
+			}
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
+			return
+		}
+		bodyReader = chunked
+	}
+
+	storagePath, size, err := storage.WriteForClass(r.Context(), h.Storage, storageClass, bucketName, key, pipeline.Reader(bodyReader))
 	if err != nil {
+		if errors.Is(err, errChunkSignatureFailed) {
+			WriteS3Error(w, r, http.StatusForbidden, codeSignatureDoesNotMatch, "The request signature we calculated does not match the signature you provided.")
+			return
+		}
+		if errors.Is(err, errInvalidChunkedStream) {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
+			return
+		}
 		h.writeStorageMutationError(w, r, err, bucketName, key, "")
 		return
 	}
 
-	if err := pipeline.Validate(); err != nil {
+	var trailers http.Header
+	if chunked != nil {
+		trailers = chunked.Trailers()
+	}
+	if err := pipeline.ValidateWithTrailers(trailers); err != nil {
 		_ = h.Storage.Delete(r.Context(), storagePath)
+		if errors.Is(err, errInvalidDigest) {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidDigest, messageInvalidDigest)
+			return
+		}
 		WriteS3Error(w, r, http.StatusBadRequest, codeBadDigest, messageBadDigest)
 		return
 	}
@@ -153,22 +237,27 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 	}
 	cs := pipeline.Checksums()
 	obj := &metadata.Object{
-		ID:                h.newID(),
-		BucketName:        bucketName,
-		Key:               key,
-		Size:              size,
-		ETag:              pipeline.ETag(),
-		ContentType:       contentType,
-		StoragePath:       storagePath,
-		StorageClass:      storageClass,
-		CreatedAt:         now,
-		UpdatedAt:         now,
-		UserMetadata:      parseMetadataHeaders(r),
-		ChecksumCRC32:     cs["x-amz-checksum-crc32"],
-		ChecksumCRC32C:    cs["x-amz-checksum-crc32c"],
-		ChecksumCRC64NVME: cs["x-amz-checksum-crc64nvme"],
-		ChecksumSHA1:      cs["x-amz-checksum-sha1"],
-		ChecksumSHA256:    cs["x-amz-checksum-sha256"],
+		ID:                 h.newID(),
+		BucketName:         bucketName,
+		Key:                key,
+		Size:               size,
+		ETag:               pipeline.ETag(),
+		ContentType:        contentType,
+		ContentEncoding:    stripAWSChunkedEncoding(r.Header.Get("Content-Encoding")),
+		ContentDisposition: strings.TrimSpace(r.Header.Get("Content-Disposition")),
+		ContentLanguage:    strings.TrimSpace(r.Header.Get("Content-Language")),
+		CacheControl:       strings.TrimSpace(r.Header.Get("Cache-Control")),
+		Expires:            strings.TrimSpace(r.Header.Get("Expires")),
+		StoragePath:        storagePath,
+		StorageClass:       storageClass,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		UserMetadata:       parseMetadataHeaders(r),
+		ChecksumCRC32:      cs["x-amz-checksum-crc32"],
+		ChecksumCRC32C:     cs["x-amz-checksum-crc32c"],
+		ChecksumCRC64NVME:  cs["x-amz-checksum-crc64nvme"],
+		ChecksumSHA1:       cs["x-amz-checksum-sha1"],
+		ChecksumSHA256:     cs["x-amz-checksum-sha256"],
 	}
 
 	replacedPath, err := h.Objects.Replace(r.Context(), obj, r.Header.Get("If-Match"), r.Header.Get("If-None-Match"))
@@ -207,11 +296,11 @@ func (h *ObjectHandlers) GetObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	responseContentDisposition, ok := requestedResponseContentDisposition(w, r)
+	overrides, ok := requestedResponseOverrides(w, r)
 	if !ok {
 		return
 	}
-	h.serveObject(w, r, obj, h.S3CacheControl, responseContentDisposition, mapAuthenticatedStorageReadError)
+	h.serveObjectWithOverrides(w, r, obj, h.S3CacheControl, overrides, mapAuthenticatedStorageReadError)
 }
 
 func (h *ObjectHandlers) HeadObject(w http.ResponseWriter, r *http.Request) {
@@ -228,11 +317,11 @@ func (h *ObjectHandlers) HeadObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	responseContentDisposition, ok := requestedResponseContentDisposition(w, r)
+	overrides, ok := requestedResponseOverrides(w, r)
 	if !ok {
 		return
 	}
-	h.serveObject(w, r, obj, h.S3CacheControl, responseContentDisposition, mapAuthenticatedStorageReadError)
+	h.serveObjectWithOverrides(w, r, obj, h.S3CacheControl, overrides, mapAuthenticatedStorageReadError)
 }
 
 // handlePartNumber handles the partNumber query parameter for GetObject/HeadObject.
@@ -264,11 +353,60 @@ func (h *ObjectHandlers) handlePartNumber(w http.ResponseWriter, r *http.Request
 		return true
 	}
 
-	// Per-part range serving is not yet implemented; returning the full object
-	// with a wrong Content-Length would silently corrupt parallel downloads.
-	// Return 501 until per-part storage metadata is available.
-	w.Header().Set("x-amz-mp-parts-count", strconv.Itoa(obj.PartsCount))
-	WriteS3Error(w, r, http.StatusNotImplemented, codeNotImplemented, messageNotImplemented)
+	if len(obj.Parts) == 0 {
+		w.Header().Set("x-amz-mp-parts-count", strconv.Itoa(obj.PartsCount))
+		WriteS3Error(w, r, http.StatusNotImplemented, codeNotImplemented, messageNotImplemented)
+		return true
+	}
+
+	var offset int64
+	var target *metadata.ObjectPart
+	for i := range obj.Parts {
+		if obj.Parts[i].PartNumber == partNumber {
+			target = &obj.Parts[i]
+			break
+		}
+		offset += obj.Parts[i].Size
+	}
+	if target == nil {
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidPart, messageInvalidPart)
+		return true
+	}
+
+	overrides, ok := requestedResponseOverrides(w, r)
+	if !ok {
+		return true
+	}
+
+	setObjectHeadersWithOverrides(w, r, obj, h.S3CacheControl, overrides)
+	w.Header().Set("Content-Length", strconv.FormatInt(target.Size, 10))
+	if target.Size > 0 && obj.Size > 0 {
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, offset+target.Size-1, obj.Size))
+	}
+	w.Header().Set("Accept-Ranges", "bytes")
+
+	status := http.StatusPartialContent
+	if obj.PartsCount == 1 && offset == 0 && target.Size == obj.Size {
+		status = http.StatusOK
+	}
+	if r.Method == http.MethodHead {
+		w.WriteHeader(status)
+		return true
+	}
+
+	file, err := h.openStoredObject(r.Context(), obj)
+	if err != nil {
+		mapAuthenticatedStorageReadError(w, r, h, err, obj)
+		return true
+	}
+	defer file.Close()
+
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
+		mapAuthenticatedStorageReadError(w, r, h, err, obj)
+		return true
+	}
+	w.WriteHeader(status)
+	_, _ = io.CopyN(w, file, target.Size)
 	return true
 }
 
@@ -298,19 +436,67 @@ func (h *ObjectHandlers) GetObjectAttributes(w http.ResponseWriter, r *http.Requ
 		requested[a] = true
 	}
 
+	maxParts := 1000
+	if rawMax := strings.TrimSpace(r.Header.Get("x-amz-max-parts")); rawMax != "" {
+		parsed, err := strconv.Atoi(rawMax)
+		if err != nil || parsed < 1 || parsed > 1000 {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, messageInvalidArgument)
+			return
+		}
+		maxParts = parsed
+	}
+	partMarker := 0
+	if rawMarker := strings.TrimSpace(r.Header.Get("x-amz-part-number-marker")); rawMarker != "" {
+		parsed, err := strconv.Atoi(rawMarker)
+		if err != nil || parsed < 0 {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, messageInvalidArgument)
+			return
+		}
+		partMarker = parsed
+	}
+
 	var objectParts *ObjectPartsInfo
 	if obj.IsMultipart && requested["objectparts"] {
-		objectParts = &ObjectPartsInfo{PartsCount: obj.PartsCount}
+		info := &ObjectPartsInfo{
+			PartsCount:       obj.PartsCount,
+			PartNumberMarker: partMarker,
+			MaxParts:         maxParts,
+		}
+		for _, p := range obj.Parts {
+			if p.PartNumber <= partMarker {
+				continue
+			}
+			if len(info.Parts) >= maxParts {
+				info.IsTruncated = true
+				break
+			}
+			info.Parts = append(info.Parts, ObjectPartEntry{
+				PartNumber:        p.PartNumber,
+				Size:              p.Size,
+				ChecksumCRC32:     p.ChecksumCRC32,
+				ChecksumCRC32C:    p.ChecksumCRC32C,
+				ChecksumCRC64NVME: p.ChecksumCRC64NVME,
+				ChecksumSHA1:      p.ChecksumSHA1,
+				ChecksumSHA256:    p.ChecksumSHA256,
+			})
+			info.NextPartNumberMarker = p.PartNumber
+		}
+		objectParts = info
 	}
 
 	var checksum *ObjectChecksum
 	if requested["checksum"] && (obj.ChecksumCRC32 != "" || obj.ChecksumCRC32C != "" || obj.ChecksumCRC64NVME != "" || obj.ChecksumSHA1 != "" || obj.ChecksumSHA256 != "") {
+		checksumType := "FULL_OBJECT"
+		if obj.IsMultipart {
+			checksumType = "COMPOSITE"
+		}
 		checksum = &ObjectChecksum{
 			ChecksumCRC32:     obj.ChecksumCRC32,
 			ChecksumCRC32C:    obj.ChecksumCRC32C,
 			ChecksumCRC64NVME: obj.ChecksumCRC64NVME,
 			ChecksumSHA1:      obj.ChecksumSHA1,
 			ChecksumSHA256:    obj.ChecksumSHA256,
+			ChecksumType:      checksumType,
 		}
 	}
 
@@ -318,7 +504,7 @@ func (h *ObjectHandlers) GetObjectAttributes(w http.ResponseWriter, r *http.Requ
 		Xmlns: "http://s3.amazonaws.com/doc/2006-03-01/",
 	}
 	if requested["etag"] {
-		result.ETag = quoteETag(obj.ETag)
+		result.ETag = unquoteETag(obj.ETag)
 	}
 	if requested["objectsize"] {
 		result.ObjectSize = &obj.Size
@@ -329,6 +515,7 @@ func (h *ObjectHandlers) GetObjectAttributes(w http.ResponseWriter, r *http.Requ
 	result.ObjectParts = objectParts
 	result.Checksum = checksum
 
+	w.Header().Set("Last-Modified", obj.UpdatedAt.UTC().Format(http.TimeFormat))
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(http.StatusOK)
 	_ = xml.NewEncoder(w).Encode(result)

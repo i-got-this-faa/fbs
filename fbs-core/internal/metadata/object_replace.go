@@ -41,11 +41,7 @@ func (r *sqliteObjectRepository) DeleteConditional(ctx context.Context, bucketNa
 	}
 	defer tx.close()
 
-	const selectQ = `
-		SELECT id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
-			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class
-		FROM objects
-		WHERE bucket_name = ? AND key = ?`
+	const selectQ = `SELECT ` + objectSelectColumns + ` FROM objects WHERE bucket_name = ? AND key = ?`
 	obj, err := scanObject(tx.QueryRowContext(ctx, selectQ, bucketName, key))
 	if err != nil {
 		return nil, err

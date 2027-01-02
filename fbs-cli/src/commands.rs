@@ -1,4 +1,4 @@
-use crate::api::{FbsClient, LinkLifetime};
+use crate::api::{FbsClient, LinkLifetime, ObjectHeaders};
 use crate::config::{self, Config};
 use anyhow::{Context, Result, bail};
 use std::io::{self, IsTerminal, Write};
@@ -14,6 +14,11 @@ pub struct UploadArgs {
     pub permanent: bool,
     pub alias: Option<String>,
     pub content_type: Option<String>,
+    pub cache_control: Option<String>,
+    pub content_encoding: Option<String>,
+    pub content_disposition: Option<String>,
+    pub content_language: Option<String>,
+    pub meta: Vec<String>,
     pub json: bool,
 }
 
@@ -67,6 +72,16 @@ pub fn upload(args: UploadArgs) -> Result<()> {
             .to_owned()
     });
 
+    let user_metadata = parse_meta_pairs(&args.meta)?;
+    let headers = ObjectHeaders {
+        content_type,
+        cache_control: args.cache_control,
+        content_encoding: args.content_encoding,
+        content_disposition: args.content_disposition,
+        content_language: args.content_language,
+        user_metadata,
+    };
+
     let config = config::load_with_env()?;
     let client = FbsClient::new(&config)?;
     eprintln!(
@@ -76,16 +91,35 @@ pub fn upload(args: UploadArgs) -> Result<()> {
         key
     );
     let lifetime = to_lifetime(args.expires, args.permanent);
-    let result = client.upload(
+    let result = client.upload_with_headers(
         &args.file,
         &args.bucket,
         &key,
-        &content_type,
+        &headers,
         lifetime,
         args.alias.as_deref(),
     )?;
 
     emit_link(&result, args.json)
+}
+
+fn parse_meta_pairs(pairs: &[String]) -> Result<Vec<(String, String)>> {
+    let mut out = Vec::with_capacity(pairs.len());
+    for entry in pairs {
+        let (k, v) = entry
+            .split_once('=')
+            .with_context(|| format!("invalid --meta {entry:?}: expected KEY=VALUE"))?;
+        let key = k.trim().to_ascii_lowercase();
+        if key.is_empty()
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            bail!("invalid --meta key {k:?}: use letters, digits, '-' or '_'");
+        }
+        out.push((key, v.to_owned()));
+    }
+    Ok(out)
 }
 
 pub fn list(bucket: String, prefix: Option<String>, json: bool) -> Result<()> {
@@ -194,5 +228,20 @@ mod tests {
             normalize_server("  https://storage.example.com///  "),
             "https://storage.example.com"
         );
+    }
+
+    #[test]
+    fn meta_pairs_validate_keys() {
+        let parsed =
+            parse_meta_pairs(&["Author=Radhey".into(), "build_id=42".into()]).expect("valid meta");
+        assert_eq!(
+            parsed,
+            vec![
+                ("author".into(), "Radhey".into()),
+                ("build_id".into(), "42".into()),
+            ]
+        );
+        assert!(parse_meta_pairs(&["missing-equals".into()]).is_err());
+        assert!(parse_meta_pairs(&["bad key=val".into()]).is_err());
     }
 }

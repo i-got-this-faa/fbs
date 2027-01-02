@@ -48,10 +48,7 @@ func (r *sqliteBucketRepository) DeleteWithObjects(ctx context.Context, name str
 
 // deleteBucketObjects captures exactly the rows removed by this transaction.
 func deleteBucketObjects(ctx context.Context, tx *immediateTransaction, name string) ([]Object, error) {
-	const q = `DELETE FROM objects WHERE bucket_name = ?
-RETURNING id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
-          is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme,
-          checksum_sha1, checksum_sha256, user_metadata, storage_class`
+	const q = `DELETE FROM objects WHERE bucket_name = ? RETURNING ` + objectSelectColumns
 	rows, err := tx.QueryContext(ctx, q, name)
 	if err != nil {
 		return nil, fmt.Errorf("delete bucket objects: %w", err)

@@ -8,6 +8,7 @@ const (
 	codeBucketNotEmpty            = "BucketNotEmpty"
 	codeAccessDenied              = "AccessDenied"
 	codeBadDigest                 = "BadDigest"
+	codeEntityTooLarge            = "EntityTooLarge"
 	codeEntityTooSmall            = "EntityTooSmall"
 	codeInternalError             = "InternalError"
 	codeInvalidArgument           = "InvalidArgument"
@@ -16,15 +17,18 @@ const (
 	codeInvalidLocationConstraint = "InvalidLocationConstraint"
 	codeInvalidPart               = "InvalidPart"
 	codeInvalidPartOrder          = "InvalidPartOrder"
+	codeInvalidPolicyDocument     = "InvalidPolicyDocument"
 	codeInvalidRange              = "InvalidRange"
 	codeInvalidRequest            = "InvalidRequest"
 	codeInvalidStorageClass       = "InvalidStorageClass"
+	codeMalformedPOSTRequest      = "MalformedPOSTRequest"
 	codeMalformedXML              = "MalformedXML"
 	codeNoSuchBucket              = "NoSuchBucket"
 	codeNoSuchKey                 = "NoSuchKey"
 	codeNoSuchUpload              = "NoSuchUpload"
 	codeNotImplemented            = "NotImplemented"
 	codePreconditionFailed        = "PreconditionFailed"
+	codeSignatureDoesNotMatch     = "SignatureDoesNotMatch"
 )
 
 var errRangeExceedsSize = errors.New("range exceeds object size")

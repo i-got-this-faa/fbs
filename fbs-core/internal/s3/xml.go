@@ -60,12 +60,17 @@ type CompletePart struct {
 }
 
 type CompleteMultipartUploadResult struct {
-	XMLName  xml.Name `xml:"CompleteMultipartUploadResult"`
-	Xmlns    string   `xml:"xmlns,attr"`
-	Location string   `xml:"Location"`
-	Bucket   string   `xml:"Bucket"`
-	Key      string   `xml:"Key"`
-	ETag     string   `xml:"ETag"`
+	XMLName           xml.Name `xml:"CompleteMultipartUploadResult"`
+	Xmlns             string   `xml:"xmlns,attr"`
+	Location          string   `xml:"Location"`
+	Bucket            string   `xml:"Bucket"`
+	Key               string   `xml:"Key"`
+	ETag              string   `xml:"ETag"`
+	ChecksumCRC32     string   `xml:"ChecksumCRC32,omitempty"`
+	ChecksumCRC32C    string   `xml:"ChecksumCRC32C,omitempty"`
+	ChecksumCRC64NVME string   `xml:"ChecksumCRC64NVME,omitempty"`
+	ChecksumSHA1      string   `xml:"ChecksumSHA1,omitempty"`
+	ChecksumSHA256    string   `xml:"ChecksumSHA256,omitempty"`
 }
 
 // MultipartETag computes the S3-style ETag for a multipart-completed object.
@@ -174,7 +179,22 @@ type GetObjectAttributesResult struct {
 }
 
 type ObjectPartsInfo struct {
-	PartsCount int `xml:"PartsCount"`
+	PartsCount           int               `xml:"TotalPartsCount"`
+	PartNumberMarker     int               `xml:"PartNumberMarker,omitempty"`
+	NextPartNumberMarker int               `xml:"NextPartNumberMarker,omitempty"`
+	MaxParts             int               `xml:"MaxParts,omitempty"`
+	IsTruncated          bool              `xml:"IsTruncated,omitempty"`
+	Parts                []ObjectPartEntry `xml:"Part,omitempty"`
+}
+
+type ObjectPartEntry struct {
+	PartNumber        int    `xml:"PartNumber"`
+	Size              int64  `xml:"Size"`
+	ChecksumCRC32     string `xml:"ChecksumCRC32,omitempty"`
+	ChecksumCRC32C    string `xml:"ChecksumCRC32C,omitempty"`
+	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME,omitempty"`
+	ChecksumSHA1      string `xml:"ChecksumSHA1,omitempty"`
+	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
 }
 
 type ObjectChecksum struct {
@@ -183,6 +203,7 @@ type ObjectChecksum struct {
 	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME,omitempty"`
 	ChecksumSHA1      string `xml:"ChecksumSHA1,omitempty"`
 	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
+	ChecksumType      string `xml:"ChecksumType,omitempty"`
 }
 
 type ListVersionsResult struct {

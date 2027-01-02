@@ -1,10 +1,18 @@
 package s3
 
 import (
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"hash/crc32"
+	"hash/crc64"
 	"net/http"
+	"strconv"
+	"strings"
 
 	httpapi "github.com/i-got-this-faa/fbs/fbs-core/internal/http"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
@@ -25,9 +33,39 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
-	if _, ok := h.loadUpload(w, r, uploadID, bucketName, key); !ok {
+
+	upload, err := h.MultipartUploads.GetByID(r.Context(), uploadID)
+	if errors.Is(err, metadata.ErrMultipartUploadNotFound) {
+		// Per AWS S3: repeating CompleteMultipartUpload with the same uploadId
+		// and identical parts after completion succeeds idempotently.
+		if h.hasCompletedUpload(uploadID, bucketName, key) {
+			var req CompleteMultipartUpload
+			if payload, readErr := httpapi.ReadBody(w, r, 2<<20); readErr == nil {
+				if decodeErr := decodeXMLRequest(payload, &req); decodeErr == nil {
+					if requested, normErr := normalizeCompletedParts(req.Parts); normErr == nil {
+						if cached, found := h.lookupCompletedUpload(uploadID, bucketName, key, completedPartsFingerprint(requested)); found {
+							w.Header().Set("Content-Type", "application/xml")
+							w.WriteHeader(http.StatusOK)
+							_ = xml.NewEncoder(w).Encode(cached)
+							return
+						}
+					}
+				}
+			}
+		}
+		WriteS3Error(w, r, http.StatusNotFound, codeNoSuchUpload, messageNoSuchUpload)
 		return
 	}
+	if err != nil {
+		h.logError("get multipart upload", err, bucketName, key, "")
+		WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+		return
+	}
+	if upload.BucketName != bucketName || upload.Key != key {
+		WriteS3Error(w, r, http.StatusNotFound, codeNoSuchUpload, messageNoSuchUpload)
+		return
+	}
+
 	upload, release, ok := h.lockUpload(w, r, uploadID, bucketName, key)
 	if !ok {
 		return
@@ -53,6 +91,8 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 		writeCompletedPartsError(w, r, err)
 		return
 	}
+	partsKey := completedPartsFingerprint(requested)
+
 	claim, ok := h.claimUpload(w, r, uploadID, metadata.MultipartUploadStatusCompleting, bucketName, key)
 	if !ok {
 		return
@@ -93,15 +133,34 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 	}
 	h.deleteUploadParts(store, uploadID, bucketName, key)
 
+	result := CompleteMultipartUploadResult{
+		Location:          fmt.Sprintf("/%s/%s", bucketName, key),
+		Bucket:            bucketName,
+		Key:               key,
+		ETag:              quoteETag(obj.ETag),
+		ChecksumCRC32:     obj.ChecksumCRC32,
+		ChecksumCRC32C:    obj.ChecksumCRC32C,
+		ChecksumCRC64NVME: obj.ChecksumCRC64NVME,
+		ChecksumSHA1:      obj.ChecksumSHA1,
+		ChecksumSHA256:    obj.ChecksumSHA256,
+		Xmlns:             "http://s3.amazonaws.com/doc/2006-03-01/",
+	}
+	h.recordCompletedUpload(uploadID, bucketName, key, partsKey, result)
+
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(http.StatusOK)
-	_ = xml.NewEncoder(w).Encode(CompleteMultipartUploadResult{
-		Location: fmt.Sprintf("/%s/%s", bucketName, key),
-		Bucket:   bucketName,
-		Key:      key,
-		ETag:     quoteETag(obj.ETag),
-		Xmlns:    "http://s3.amazonaws.com/doc/2006-03-01/",
-	})
+	_ = xml.NewEncoder(w).Encode(result)
+}
+
+func completedPartsFingerprint(parts []CompletePart) string {
+	var b strings.Builder
+	for _, p := range parts {
+		b.WriteString(strconv.Itoa(p.PartNumber))
+		b.WriteByte(':')
+		b.WriteString(strings.ToLower(unquoteETag(p.ETag)))
+		b.WriteByte(';')
+	}
+	return b.String()
 }
 
 // assembleUpload concatenates the parts into a new backing file and returns
@@ -109,9 +168,20 @@ func (h *ObjectHandlers) CompleteMultipartUpload(w http.ResponseWriter, r *http.
 func (h *ObjectHandlers) assembleUpload(w http.ResponseWriter, r *http.Request, store storage.DiskEngine, upload *metadata.MultipartUpload, parts []metadata.MultipartPart) (*metadata.Object, bool) {
 	partPaths := make([]string, 0, len(parts))
 	partETags := make([]string, 0, len(parts))
+	objParts := make([]metadata.ObjectPart, 0, len(parts))
 	for _, part := range parts {
 		partPaths = append(partPaths, part.StoragePath)
 		partETags = append(partETags, part.ETag)
+		objParts = append(objParts, metadata.ObjectPart{
+			PartNumber:        part.PartNumber,
+			Size:              part.Size,
+			ETag:              part.ETag,
+			ChecksumCRC32:     part.ChecksumCRC32,
+			ChecksumCRC32C:    part.ChecksumCRC32C,
+			ChecksumCRC64NVME: part.ChecksumCRC64NVME,
+			ChecksumSHA1:      part.ChecksumSHA1,
+			ChecksumSHA256:    part.ChecksumSHA256,
+		})
 	}
 
 	storagePath, size, err := store.AssembleParts(r.Context(), upload.BucketName, upload.Key, partPaths)
@@ -132,21 +202,90 @@ func (h *ObjectHandlers) assembleUpload(w http.ResponseWriter, r *http.Request, 
 		contentType = "application/octet-stream"
 	}
 	now := h.now()
-	return &metadata.Object{
-		ID:           h.newID(),
-		BucketName:   upload.BucketName,
-		Key:          upload.Key,
-		Size:         size,
-		ETag:         etag,
-		ContentType:  contentType,
-		StorageClass: upload.StorageClass,
-		StoragePath:  storagePath,
-		CreatedAt:    now,
-		UpdatedAt:    now,
-		IsMultipart:  true,
-		PartsCount:   len(parts),
-		UserMetadata: upload.UserMetadata,
-	}, true
+	obj := &metadata.Object{
+		ID:                 h.newID(),
+		BucketName:         upload.BucketName,
+		Key:                upload.Key,
+		Size:               size,
+		ETag:               etag,
+		ContentType:        contentType,
+		ContentEncoding:    upload.ContentEncoding,
+		ContentDisposition: upload.ContentDisposition,
+		ContentLanguage:    upload.ContentLanguage,
+		CacheControl:       upload.CacheControl,
+		Expires:            upload.Expires,
+		StorageClass:       upload.StorageClass,
+		StoragePath:        storagePath,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		IsMultipart:        true,
+		PartsCount:         len(parts),
+		Parts:              objParts,
+		UserMetadata:       upload.UserMetadata,
+		ChecksumCRC32:      compositeChecksum(parts, "CRC32"),
+		ChecksumCRC32C:     compositeChecksum(parts, "CRC32C"),
+		ChecksumCRC64NVME:  compositeChecksum(parts, "CRC64NVME"),
+		ChecksumSHA1:       compositeChecksum(parts, "SHA1"),
+		ChecksumSHA256:     compositeChecksum(parts, "SHA256"),
+	}
+	return obj, true
+}
+
+func compositeChecksum(parts []metadata.MultipartPart, algo string) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	var raw []byte
+	for _, p := range parts {
+		var encoded string
+		switch algo {
+		case "CRC32":
+			encoded = p.ChecksumCRC32
+		case "CRC32C":
+			encoded = p.ChecksumCRC32C
+		case "CRC64NVME":
+			encoded = p.ChecksumCRC64NVME
+		case "SHA1":
+			encoded = p.ChecksumSHA1
+		case "SHA256":
+			encoded = p.ChecksumSHA256
+		}
+		if encoded == "" {
+			return ""
+		}
+		b, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return ""
+		}
+		raw = append(raw, b...)
+	}
+
+	var digest []byte
+	switch algo {
+	case "CRC32":
+		h := crc32.New(crc32.IEEETable)
+		_, _ = h.Write(raw)
+		digest = make([]byte, crc32.Size)
+		binary.BigEndian.PutUint32(digest, h.Sum32())
+	case "CRC32C":
+		h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
+		_, _ = h.Write(raw)
+		digest = make([]byte, crc32.Size)
+		binary.BigEndian.PutUint32(digest, h.Sum32())
+	case "CRC64NVME":
+		h := crc64.New(crc64NVMeTable)
+		_, _ = h.Write(raw)
+		digest = h.Sum(nil)
+	case "SHA1":
+		s := sha1.Sum(raw)
+		digest = s[:]
+	case "SHA256":
+		s := sha256.Sum256(raw)
+		digest = s[:]
+	default:
+		return ""
+	}
+	return fmt.Sprintf("%s-%d", base64.StdEncoding.EncodeToString(digest), len(parts))
 }
 
 func (h *ObjectHandlers) minPartSize() int64 {

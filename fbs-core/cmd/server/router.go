@@ -20,7 +20,8 @@ import (
 func newRouter(cfg config.Config, logger *slog.Logger, app *app) http.Handler {
 	managementAuthError := auth.LogInternalErrors(logger, management.WriteAuthError)
 	s3AuthError := auth.LogInternalErrors(logger, writeS3AuthError)
-	return httpapi.NewRouter(cfg, logger, func(r chi.Router) {
+	s3Auth := requireS3AuthOrBrowserPost(app.authChain, s3AuthError)
+	base := httpapi.NewRouter(cfg, logger, func(r chi.Router) {
 		s3.RegisterPublicReadRoutes(r, app.objects)
 		s3.RegisterShareLinkRoutes(r, app.objects)
 		setup.RegisterRoutes(r, app.setup)
@@ -38,14 +39,12 @@ func newRouter(cfg config.Config, logger *slog.Logger, app *app) http.Handler {
 		})
 		r.Group(func(s3Routes chi.Router) {
 			s3Routes.Use(appmiddleware.S3Headers)
-			s3Routes.Use(s3.RejectUnconfiguredVirtualHost(cfg.PublicBaseURL))
-			s3Routes.Use(auth.RequireAuthentication(app.authChain, s3AuthError))
+			s3Routes.Use(s3Auth)
 			s3.RegisterBucketRoutes(s3Routes, app.objects)
 			s3.RegisterObjectReadRoutes(s3Routes, app.objects)
 		})
 		r.Group(func(s3Routes chi.Router) {
 			s3Routes.Use(appmiddleware.S3Headers)
-			s3Routes.Use(s3.RejectUnconfiguredVirtualHost(cfg.PublicBaseURL))
 			s3Routes.Use(auth.RequireAuthentication(app.authChain, s3AuthError))
 			s3.RegisterObjectMutationRoutes(s3Routes, app.objects)
 		})
@@ -53,6 +52,28 @@ func newRouter(cfg config.Config, logger *slog.Logger, app *app) http.Handler {
 		// which compiles in the /_health/auth debug endpoint.
 		registerExtraRoutes(r, app.authChain, auth.LogInternalErrors(logger, writeJSONAuthError))
 	})
+	return s3.VirtualHostRouter(cfg.S3Domains, cfg.PublicBaseURL)(base)
+}
+
+// requireS3AuthOrBrowserPost authenticates standard S3 requests while letting
+// multipart/form-data browser POST uploads authenticate via their signed policy
+// fields inside PostObject.
+func requireS3AuthOrBrowserPost(authenticator auth.Authenticator, onError auth.UnauthorizedResponder) func(http.Handler) http.Handler {
+	standard := auth.RequireAuthentication(authenticator, onError)
+	return func(next http.Handler) http.Handler {
+		protected := standard(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if s3.IsBrowserPostUpload(r) {
+				if p, err := authenticator.Authenticate(r); err == nil {
+					next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
+			protected.ServeHTTP(w, r)
+		})
+	}
 }
 
 func writeS3AuthError(w http.ResponseWriter, r *http.Request, err error) {

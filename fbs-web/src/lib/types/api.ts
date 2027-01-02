@@ -199,6 +199,12 @@ export interface CopyObjectRequest {
 	destinationKey: string;
 	metadataDirective?: 'COPY' | 'REPLACE';
 	contentType?: string;
+	contentEncoding?: string;
+	contentDisposition?: string;
+	contentLanguage?: string;
+	cacheControl?: string;
+	expires?: string;
+	userMetadata?: Record<string, string>;
 }
 
 export interface CopyObjectResult {
@@ -249,12 +255,28 @@ export interface UploadObjectRequest {
 }
 
 // ── Object Metadata ─────────────────────────────────────────────────────────
+export interface ObjectChecksums {
+	crc32?: string;
+	crc32c?: string;
+	crc64nvme?: string;
+	sha1?: string;
+	sha256?: string;
+}
+
 export interface ObjectMetadata {
 	key: string;
 	bucketName: string;
 	size: number;
 	etag: string;
 	contentType: string;
+	contentEncoding?: string;
+	contentDisposition?: string;
+	contentLanguage?: string;
+	cacheControl?: string;
+	expires?: string;
+	storageClass?: string;
+	checksums?: ObjectChecksums;
+	userMetadata?: Record<string, string>;
 	lastModified: string;
 }
 

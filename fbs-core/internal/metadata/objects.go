@@ -15,25 +15,44 @@ const (
 	StorageClassStandardIA = "STANDARD_IA"
 )
 
+// ObjectPart records per-part metadata for completed multipart objects so
+// partNumber range reads and GetObjectAttributes ObjectParts stay accurate.
+type ObjectPart struct {
+	PartNumber        int    `json:"part_number"`
+	Size              int64  `json:"size"`
+	ETag              string `json:"etag"`
+	ChecksumCRC32     string `json:"crc32,omitempty"`
+	ChecksumCRC32C    string `json:"crc32c,omitempty"`
+	ChecksumCRC64NVME string `json:"crc64nvme,omitempty"`
+	ChecksumSHA1      string `json:"sha1,omitempty"`
+	ChecksumSHA256    string `json:"sha256,omitempty"`
+}
+
 type Object struct {
-	ID                string
-	BucketName        string
-	Key               string
-	Size              int64
-	ETag              string
-	ContentType       string
-	StoragePath       string
-	StorageClass      string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	IsMultipart       bool
-	PartsCount        int
-	ChecksumCRC32     string
-	ChecksumCRC32C    string
-	ChecksumCRC64NVME string
-	ChecksumSHA1      string
-	ChecksumSHA256    string
-	UserMetadata      map[string]string
+	ID                 string
+	BucketName         string
+	Key                string
+	Size               int64
+	ETag               string
+	ContentType        string
+	ContentEncoding    string
+	ContentDisposition string
+	ContentLanguage    string
+	CacheControl       string
+	Expires            string
+	StoragePath        string
+	StorageClass       string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	IsMultipart        bool
+	PartsCount         int
+	Parts              []ObjectPart
+	ChecksumCRC32      string
+	ChecksumCRC32C     string
+	ChecksumCRC64NVME  string
+	ChecksumSHA1       string
+	ChecksumSHA256     string
+	UserMetadata       map[string]string
 }
 
 func (o *Object) EffectiveStorageClass() string {
@@ -96,9 +115,11 @@ type execer interface {
 func upsertObject(ctx context.Context, db execer, obj *Object) error {
 	const q = `
 		INSERT INTO objects (id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
-			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class)
+			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class,
+			content_encoding, content_disposition, content_language, cache_control, expires, parts_json)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?, ?)
+			?, ?, ?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?)
 		ON CONFLICT(bucket_name, key) DO UPDATE SET
 			id = excluded.id,
 			size = excluded.size,
@@ -115,7 +136,13 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 			checksum_sha1 = excluded.checksum_sha1,
 			checksum_sha256 = excluded.checksum_sha256,
 			user_metadata = excluded.user_metadata,
-			storage_class = excluded.storage_class`
+			storage_class = excluded.storage_class,
+			content_encoding = excluded.content_encoding,
+			content_disposition = excluded.content_disposition,
+			content_language = excluded.content_language,
+			cache_control = excluded.cache_control,
+			expires = excluded.expires,
+			parts_json = excluded.parts_json`
 
 	if obj.CreatedAt.IsZero() {
 		obj.CreatedAt = time.Now().UTC()
@@ -134,6 +161,16 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 		metaStr = &s
 	}
 
+	var partsStr *string
+	if len(obj.Parts) > 0 {
+		b, err := json.Marshal(obj.Parts)
+		if err != nil {
+			return fmt.Errorf("marshal parts metadata: %w", err)
+		}
+		s := string(b)
+		partsStr = &s
+	}
+
 	_, err := db.ExecContext(ctx, q,
 		obj.ID, obj.BucketName, obj.Key, obj.Size, obj.ETag,
 		obj.ContentType, obj.StoragePath, obj.CreatedAt.UTC(), obj.UpdatedAt.UTC(),
@@ -141,6 +178,7 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 		nullify(obj.ChecksumCRC32), nullify(obj.ChecksumCRC32C), nullify(obj.ChecksumCRC64NVME),
 		nullify(obj.ChecksumSHA1), nullify(obj.ChecksumSHA256),
 		metaStr, obj.EffectiveStorageClass(),
+		obj.ContentEncoding, obj.ContentDisposition, obj.ContentLanguage, obj.CacheControl, obj.Expires, partsStr,
 	)
 	if err != nil {
 		return fmt.Errorf("create object: %w", err)
@@ -148,12 +186,12 @@ func upsertObject(ctx context.Context, db execer, obj *Object) error {
 	return nil
 }
 
+const objectSelectColumns = `id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
+	is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class,
+	content_encoding, content_disposition, content_language, cache_control, expires, parts_json`
+
 func (r *sqliteObjectRepository) GetByKey(ctx context.Context, bucketName, key string) (*Object, error) {
-	const q = `
-		SELECT id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
-			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class
-		FROM objects
-		WHERE bucket_name = ? AND key = ?`
+	const q = `SELECT ` + objectSelectColumns + ` FROM objects WHERE bucket_name = ? AND key = ?`
 
 	row := r.db.QueryRowContext(ctx, q, bucketName, key)
 	return scanObject(row)
@@ -163,11 +201,7 @@ func (r *sqliteObjectRepository) List(ctx context.Context, bucketName, prefix, s
 	if maxKeys <= 0 {
 		return []Object{}, false, nil
 	}
-	q := `
-		SELECT id, bucket_name, key, size, etag, content_type, storage_path, created_at, updated_at,
-			is_multipart, parts_count, checksum_crc32, checksum_crc32c, checksum_crc64nvme, checksum_sha1, checksum_sha256, user_metadata, storage_class
-		FROM objects
-		WHERE bucket_name = ? AND key > ?`
+	q := `SELECT ` + objectSelectColumns + ` FROM objects WHERE bucket_name = ? AND key > ?`
 	args := []any{bucketName, startAfter}
 	if prefix != "" {
 		q += ` AND substr(key, 1, length(?)) = ?`
@@ -355,11 +389,12 @@ func (r *sqliteObjectRepository) DeleteAllInBucket(ctx context.Context, bucketNa
 func scanObject(row rowScanner) (*Object, error) {
 	var o Object
 	var createdAt, updatedAt string
-	var metaStr sql.NullString
+	var metaStr, partsStr sql.NullString
 	var csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256 sql.NullString
 
 	err := row.Scan(&o.ID, &o.BucketName, &o.Key, &o.Size, &o.ETag, &o.ContentType, &o.StoragePath, &createdAt, &updatedAt,
-		&o.IsMultipart, &o.PartsCount, &csCRC32, &csCRC32C, &csCRC64NVME, &csSHA1, &csSHA256, &metaStr, &o.StorageClass)
+		&o.IsMultipart, &o.PartsCount, &csCRC32, &csCRC32C, &csCRC64NVME, &csSHA1, &csSHA256, &metaStr, &o.StorageClass,
+		&o.ContentEncoding, &o.ContentDisposition, &o.ContentLanguage, &o.CacheControl, &o.Expires, &partsStr)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrObjectNotFound
 	}
@@ -367,13 +402,13 @@ func scanObject(row rowScanner) (*Object, error) {
 		return nil, fmt.Errorf("scan object: %w", err)
 	}
 
-	if err := applyScannedExtras(&o, createdAt, updatedAt, metaStr, csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256); err != nil {
+	if err := applyScannedExtras(&o, createdAt, updatedAt, metaStr, partsStr, csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256); err != nil {
 		return nil, err
 	}
 
 	return &o, nil
 }
-func applyScannedExtras(o *Object, createdAt, updatedAt string, metaStr sql.NullString, csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256 sql.NullString) error {
+func applyScannedExtras(o *Object, createdAt, updatedAt string, metaStr, partsStr sql.NullString, csCRC32, csCRC32C, csCRC64NVME, csSHA1, csSHA256 sql.NullString) error {
 	o.ChecksumCRC32 = csCRC32.String
 	o.ChecksumCRC32C = csCRC32C.String
 	o.ChecksumCRC64NVME = csCRC64NVME.String
@@ -393,6 +428,11 @@ func applyScannedExtras(o *Object, createdAt, updatedAt string, metaStr sql.Null
 	if metaStr.Valid && metaStr.String != "" {
 		if err := json.Unmarshal([]byte(metaStr.String), &o.UserMetadata); err != nil {
 			return fmt.Errorf("unmarshal user metadata: %w", err)
+		}
+	}
+	if partsStr.Valid && partsStr.String != "" {
+		if err := json.Unmarshal([]byte(partsStr.String), &o.Parts); err != nil {
+			return fmt.Errorf("unmarshal parts metadata: %w", err)
 		}
 	}
 	return nil
