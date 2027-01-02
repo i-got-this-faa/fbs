@@ -14,7 +14,7 @@ digest. Object and multipart-part uploads are hashed while streaming.
 
 ## Authorization
 
-After authentication, each data-plane operation is authorized through a fixed action catalog (`s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, and related actions). Evaluation order is: **admin** → **bucket owner** → **active resource grant** (optional key prefix) → **deny**. Denied calls return S3 `AccessDenied`. Grants are managed via the Management API, not via S3 `?acl` or `?policy` (those remain unsupported). See `plan/access-control/access-control.md`.
+After authentication, each data-plane operation is evaluated in order: **bucket policy explicit Deny** -> **admin / bucket owner / active FBS resource grant** -> **bucket policy Allow** (respecting Public Access Block `RestrictPublicBuckets`) -> **bucket and object ACLs** (when Object Ownership is `BucketOwnerPreferred` or `ObjectWriter`, respecting `IgnorePublicAcls`) -> **deny**. Unauthenticated requests to bucket or object paths run as an anonymous principal and succeed only when authorized by a bucket policy or ACL. Denied calls return S3 `AccessDenied`. Grants remain managed via the Management API. See `plan/access-control/access-control.md`.
 
 ## Supported Bucket Operations
 
@@ -27,6 +27,11 @@ After authentication, each data-plane operation is authorized through a fixed ac
 | Get / Put bucket versioning | `GET` / `PUT /{bucket}?versioning` | Owner or admin only. Supports `Enabled` and `Suspended` (suspending is blocked with `409 InvalidBucketState` when Object Lock is enabled). |
 | Get / Put / Delete bucket tagging | `GET` / `PUT` / `DELETE /{bucket}?tagging` | Owner or admin only. Up to 50 tags per bucket; `GET` returns `404 NoSuchTagSet` when unset. |
 | Get / Put Object Lock configuration | `GET` / `PUT /{bucket}?object-lock` | Owner or admin only. Supports enabling Object Lock on versioned buckets and `DefaultRetention` (`GOVERNANCE` or `COMPLIANCE` with `Days` or `Years`). |
+| Get / Put / Delete bucket policy & status | `GET` / `PUT` / `DELETE /{bucket}?policy`, `GET /{bucket}?policyStatus` | AWS IAM JSON policies with `Allow`/`Deny`, `Principal`/`NotPrincipal`, `Action`/`NotAction`, `Resource`/`NotResource`, and `Condition` (`String*`, `Bool`, `IpAddress`, `Numeric*`, `Null`). Enforces `BlockPublicPolicy` and self-lockout confirmation (`x-amz-confirm-remove-self-bucket-access`). |
+| Get / Put / Delete Public Access Block | `GET` / `PUT` / `DELETE /{bucket}?publicAccessBlock` | Enforces `BlockPublicAcls`, `IgnorePublicAcls`, `BlockPublicPolicy`, and `RestrictPublicBuckets`. |
+| Get / Put / Delete Object Ownership Controls | `GET` / `PUT` / `DELETE /{bucket}?ownershipControls` | Defaults to `BucketOwnerEnforced` (configurable via `--default-object-ownership` / `FBS_DEFAULT_OBJECT_OWNERSHIP`). Supports `BucketOwnerEnforced`, `BucketOwnerPreferred`, and `ObjectWriter`. |
+| Get / Put bucket ACL | `GET` / `PUT /{bucket}?acl` | Under `BucketOwnerEnforced`, `GET` reports owner `FULL_CONTROL` and writes return `400 AccessControlListNotSupported`. Under `BucketOwnerPreferred` or `ObjectWriter`, accepts canned ACLs, `x-amz-grant-*` headers, and XML `AccessControlPolicy`. |
+| Get / Put / Delete bucket CORS | `GET` / `PUT` / `DELETE /{bucket}?cors` | Per-bucket CORS rules evaluated on `OPTIONS` preflight and S3 responses alongside global `FBS_CORS_ORIGINS`. |
 | List objects v1 | `GET /{bucket}` or `GET /{bucket}?list-type=1` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `marker`, `max-keys`, `encoding-type=url`. |
 | List objects v2 | `GET /{bucket}?list-type=2` | Requires `s3:ListBucket`; supports `prefix`, `delimiter`, `start-after`, `continuation-token`, `max-keys`, `encoding-type=url`, `fetch-owner=true`. |
 | Presigned POST upload | `POST /{bucket}` (`multipart/form-data`) | Browser form uploads with SigV4 or SigV2 base64 JSON policy, `${filename}` substitution, tagging, Object Lock, and `200`/`201`/`204`/`303` responses. |
@@ -48,6 +53,7 @@ After authentication, each data-plane operation is authorized through a fixed ac
 | Get / Put / Delete object tagging | `GET` / `PUT` / `DELETE /{bucket}/{key}?tagging[&versionId=]` | Up to 10 tags per object version. `GET` returns `<Tagging><TagSet/></Tagging>` when empty. |
 | Get / Put object retention | `GET` / `PUT /{bucket}/{key}?retention[&versionId=]` | Enforces `GOVERNANCE` (bypassable with `x-amz-bypass-governance-retention: true`) and `COMPLIANCE` (cannot be shortened or downgraded). |
 | Get / Put object legal hold | `GET` / `PUT /{bucket}/{key}?legal-hold[&versionId=]` | Sets `ON` or `OFF`. Objects with `ON` cannot be permanently deleted. |
+| Get / Put object ACL | `GET` / `PUT /{bucket}/{key}?acl[&versionId=]` | Respects bucket Object Ownership Controls and `BlockPublicAcls`. Supports canned ACLs, `x-amz-grant-*` headers, and XML `AccessControlPolicy`. |
 | Get object attributes | `GET /{bucket}/{key}?attributes` | Returns requested object attributes (`ETag`, `Checksum`, `ObjectParts`, `StorageClass`, `ObjectSize`) as XML, including paginated part lists. |
 | Restore object | `POST /{bucket}/{key}?restore` | Requires `s3:RestoreObject` (or owner/admin). Restores a `GLACIER` archived object. See [Archive Restores](./archive-restores.md). |
 | Delete object | `DELETE /{bucket}/{key}[?versionId=]` | Creates a delete marker on versioned buckets when `versionId` is omitted, or permanently removes a specific version (promoting the previous version if latest). Enforces Object Lock and `If-Match`. |
@@ -180,12 +186,10 @@ When `delimiter` is present, keys are grouped into common prefixes at the first 
 
 ## Unsupported S3 Features
 
-Every unsupported S3 bucket or object subresource (such as `?encryption`, `?acl`, `?cors`, `?policy`, `?website`, `?notification`, `?replication`, `?logging`, `?publicAccessBlock`, `?ownershipControls`, `?torrent`, and `?select`) returns `501 NotImplemented` across all HTTP methods instead of falling through to standard bucket or object handlers.
+Every unsupported S3 bucket or object subresource (such as `?encryption`, `?website`, `?notification`, `?replication`, `?logging`, `?torrent`, and `?select`) returns `501 NotImplemented` across all HTTP methods instead of falling through to standard bucket or object handlers.
 
-Unsupported write and read headers (`x-amz-server-side-encryption*`, non-private `x-amz-acl` and `x-amz-grant-*`) also return `501 NotImplemented` until those features are implemented. Unconfigured virtual-hosted requests (such as `*.localhost` or subdomains of `FBS_PUBLIC_BASE_URL`) return `400 InvalidRequest` instead of routing to the wrong bucket.
+Unsupported write and read headers (`x-amz-server-side-encryption*`) also return `501 NotImplemented` until encryption is implemented. Unconfigured virtual-hosted requests (such as `*.localhost` or subdomains of `FBS_PUBLIC_BASE_URL`) return `400 InvalidRequest` instead of routing to the wrong bucket.
 
-- ACL operations.
-- Bucket CORS and policy operations through S3 routes.
 - Server-side encryption (SSE-S3, SSE-C, SSE-KMS).
 - Event notifications, static website hosting, access logging, and replication.
 - Operations not listed above.

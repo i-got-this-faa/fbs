@@ -14,7 +14,7 @@ func TestUnsupportedObjectSubresourcesDoNotMutateData(t *testing.T) {
 	env := newObjectTestEnv(t)
 	env.mustPut(t, "keep.txt", "original-bytes")
 
-	for _, sub := range []string{"acl", "torrent", "select"} {
+	for _, sub := range []string{"torrent", "select"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete} {
 			resp := env.do(t, method, "/"+env.bucket+"/keep.txt?"+sub, "<Config/>", nil)
 			if resp.Code != http.StatusNotImplemented {
@@ -34,10 +34,9 @@ func TestUnsupportedBucketSubresourcesReturn501AndKeepBucket(t *testing.T) {
 
 	for _, sub := range []string{
 		"encryption", "website",
-		"notification", "replication", "logging", "publicAccessBlock",
-		"ownershipControls", "policyStatus", "accelerate", "requestPayment",
+		"notification", "replication", "logging",
+		"accelerate", "requestPayment",
 		"analytics", "metrics", "inventory", "intelligent-tiering",
-		"acl", "cors", "policy",
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete} {
 			resp := env.do(t, method, "/"+env.bucket+"?"+sub, "<Config/>", nil)
@@ -65,7 +64,6 @@ func TestUnsupportedWriteAndReadHeadersReturn501(t *testing.T) {
 	}{
 		{"put sse-s3", http.MethodPut, "/" + env.bucket + "/sse.txt", map[string]string{"x-amz-server-side-encryption": "AES256"}},
 		{"put sse-c", http.MethodPut, "/" + env.bucket + "/ssec.txt", map[string]string{"x-amz-server-side-encryption-customer-algorithm": "AES256"}},
-		{"put public-read acl", http.MethodPut, "/" + env.bucket + "/pub.txt", map[string]string{"x-amz-acl": "public-read"}},
 		{"get with sse-c", http.MethodGet, "/" + env.bucket + "/plain.txt", map[string]string{"x-amz-server-side-encryption-customer-algorithm": "AES256"}},
 		{"head with sse-c", http.MethodHead, "/" + env.bucket + "/plain.txt", map[string]string{"x-amz-server-side-encryption-customer-algorithm": "AES256"}},
 	}

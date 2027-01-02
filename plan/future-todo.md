@@ -91,12 +91,12 @@ These AWS-specific cloud services return clean `501 NotImplemented` errors:
 
 ### Layer 5: Access Control and Per-Bucket CORS (`s3/access-and-cors`, target v0.7.0)
 
-- [ ] Bucket policies (`?policy`, `?policyStatus`) with AWS IAM JSON parser and evaluator (`Allow`/`Deny`, `Principal`, `Action`, `Resource`, `Condition`) layered with existing FBS grants.
-- [ ] Public Access Block (`?publicAccessBlock`) enforced on policy, ACL, and anonymous requests.
-- [ ] Anonymous S3 access when authorized by bucket policy or ACL.
-- [ ] Object Ownership Controls (`?ownershipControls`) and Bucket/Object ACLs (`?acl`, canned ACLs, XML grants).
-- [ ] Per-bucket CORS API (`?cors`) with S3-aware `OPTIONS` preflight and response headers.
-- [ ] Surface updates: `fbs-web` bucket policy, public access block, ownership controls, and bucket CORS settings; docs and landing updates.
+- [x] Bucket policies (`?policy`, `?policyStatus`) with AWS IAM JSON parser and evaluator (`Allow`/`Deny`, `Principal`, `Action`, `Resource`, `Condition`) layered with existing FBS grants.
+- [x] Public Access Block (`?publicAccessBlock`) enforced on policy, ACL, and anonymous requests.
+- [x] Anonymous S3 access when authorized by bucket policy or ACL.
+- [x] Object Ownership Controls (`?ownershipControls`) and Bucket/Object ACLs (`?acl`, canned ACLs, XML grants).
+- [x] Per-bucket CORS API (`?cors`) with S3-aware `OPTIONS` preflight and response headers.
+- [x] Surface updates: `fbs-web` bucket policy, public access block, ownership controls, and bucket CORS settings; docs and landing updates.
 
 ### Layer 6: Encryption, Events, Website, Logging, and Replication (`s3/encryption-and-events`, target v0.8.0)
 

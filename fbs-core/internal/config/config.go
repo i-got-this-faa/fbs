@@ -47,6 +47,7 @@ type Config struct {
 	DevMode                  bool
 	AllowOrphanQuarantine    bool
 	DisableSigV2             bool
+	DefaultObjectOwnership   string
 	S3Domains                []string
 	PublicBaseURL            string
 	MetadataCacheSizeBytes   int64
@@ -77,6 +78,7 @@ func Default() Config {
 		HTTPAddr:                 defaultHTTPAddr,
 		DBPath:                   defaultDBPath,
 		DataDir:                  defaultDataDir,
+		DefaultObjectOwnership:   "BucketOwnerEnforced",
 		MetadataCacheSizeBytes:   defaultMetadataCache,
 		S3CacheControl:           defaultS3CacheControl,
 		PublicReadDefaultTTL:     defaultPublicReadTTL,
@@ -160,6 +162,7 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	disableSigV2Flag := flagSet.Bool("disable-sigv2", disableSigV2, "Disable AWS Signature Version 2 authentication (SigV4 and Bearer only)")
+	defaultObjectOwnership := flagSet.String("default-object-ownership", envOrDefault("FBS_DEFAULT_OBJECT_OWNERSHIP", defaults.DefaultObjectOwnership), "Default S3 Object Ownership for new buckets (BucketOwnerEnforced, BucketOwnerPreferred, or ObjectWriter)")
 	s3Domain := flagSet.String("s3-domain", envOrDefault("FBS_S3_DOMAIN", ""), "Comma-separated base domains for virtual-hosted S3 bucket addressing")
 	publicBaseURL := flagSet.String("public-base-url", envOrDefault("FBS_PUBLIC_BASE_URL", defaults.PublicBaseURL), "Public base URL for ingress deployments")
 	metadataCacheSizeFlag := flagSet.String("metadata-cache-size", strconv.FormatInt(metadataCacheSize, 10), "Metadata cache byte budget")
@@ -198,6 +201,7 @@ func Load() (Config, error) {
 		DevMode:                  *devModeFlag,
 		AllowOrphanQuarantine:    *allowOrphanQuarantineFlag,
 		DisableSigV2:             *disableSigV2Flag,
+		DefaultObjectOwnership:   strings.TrimSpace(*defaultObjectOwnership),
 		S3Domains:                normalizeDomains(*s3Domain),
 		PublicBaseURL:            strings.TrimSpace(*publicBaseURL),
 		MetadataCacheSizeBytes:   parsedMetadataCacheSize,
@@ -246,6 +250,12 @@ func (c Config) Validate() error {
 
 	if c.DataDir == "" {
 		return fmt.Errorf("data directory is required")
+	}
+
+	switch c.DefaultObjectOwnership {
+	case "", "BucketOwnerEnforced", "BucketOwnerPreferred", "ObjectWriter":
+	default:
+		return fmt.Errorf("invalid default object ownership %q", c.DefaultObjectOwnership)
 	}
 
 	if c.MetadataCacheSizeBytes < 0 {

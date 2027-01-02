@@ -2,6 +2,7 @@ package s3
 
 import (
 	"bytes"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"net"
@@ -40,7 +41,7 @@ func (h *ObjectHandlers) CreateBucket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	principal, ok := auth.PrincipalFromContext(r.Context())
-	if !ok || strings.TrimSpace(principal.UserID) == "" {
+	if !ok || principal.Anonymous || strings.TrimSpace(principal.UserID) == "" {
 		WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, messageAccessDenied)
 		return
 	}
@@ -89,10 +90,60 @@ func (h *ObjectHandlers) CreateBucket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	ownership := strings.TrimSpace(r.Header.Get("x-amz-object-ownership"))
+	if ownership == "" {
+		ownership = h.DefaultObjectOwnership
+	}
+	if ownership == "" {
+		ownership = ownershipBucketOwnerEnforced
+	}
+	switch ownership {
+	case ownershipBucketOwnerEnforced, ownershipBucketOwnerPreferred, ownershipObjectWriter:
+	default:
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, "Invalid x-amz-object-ownership value.")
+		return
+	}
+
+	var bucketACLJSON string
+	cannedACL := strings.TrimSpace(r.Header.Get("x-amz-acl"))
+	hasGrantHeaders := hasAnyHeader(r, aclGrantHeaderNames)
+	if cannedACL != "" || hasGrantHeaders {
+		if ownership == ownershipBucketOwnerEnforced {
+			if hasGrantHeaders || (!strings.EqualFold(cannedACL, "private")) {
+				WriteS3Error(w, r, http.StatusBadRequest, codeInvalidBucketAclWithOwnership, "Bucket cannot have ACLs set with ObjectOwnership's BucketOwnerEnforced setting")
+				return
+			}
+		} else {
+			ownerName := h.resolveUserDisplayName(r, ownerID)
+			var acl *StoredACL
+			if hasGrantHeaders {
+				if cannedACL != "" {
+					WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, "Cannot specify both x-amz-acl and grant headers.")
+					return
+				}
+				acl, _, err = parseACLGrantHeaders(r, ownerID, ownerName)
+			} else {
+				acl, err = buildCannedACL(cannedACL, ownerID, ownerName, ownerID, ownerName)
+			}
+			if err != nil {
+				WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, err.Error())
+				return
+			}
+			encoded, mErr := json.Marshal(acl)
+			if mErr != nil {
+				WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+				return
+			}
+			bucketACLJSON = string(encoded)
+		}
+	}
+
 	if err := h.Buckets.Create(r.Context(), &metadata.Bucket{
 		DefaultStorageClass: defaultClass,
 		VersioningStatus:    versioningStatus,
 		ObjectLockEnabled:   objectLockEnabled,
+		OwnershipControls:   ownership,
+		ACLJSON:             bucketACLJSON,
 		Name:                bucketName,
 		OwnerID:             ownerID,
 		CreatedAt:           h.now(),

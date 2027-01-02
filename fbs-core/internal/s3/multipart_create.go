@@ -57,6 +57,10 @@ func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	aclJSON, ok := h.parseWriteObjectACL(w, r, bucket)
+	if !ok {
+		return
+	}
 
 	upload := &metadata.MultipartUpload{
 		ID:                 h.newID(),
@@ -78,6 +82,7 @@ func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Re
 		RetentionMode:      lockHeaders.retentionMode,
 		RetainUntilDate:    lockHeaders.retainUntilDate,
 		LegalHoldStatus:    lockHeaders.legalHoldStatus,
+		ACLJSON:            aclJSON,
 	}
 	if err := h.MultipartUploads.Create(r.Context(), upload); err != nil {
 		h.logError("create multipart upload", err, bucketName, key, "")

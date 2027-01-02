@@ -1,12 +1,14 @@
 import type {
 	BucketLocation,
 	BucketObjectLockConfig,
+	BucketObjectOwnership,
 	BucketVersioningStatus,
 	CopyObjectResult,
 	DeleteObjectsResult,
 	ObjectListing,
 	ObjectListingV1,
 	ObjectVersionItem,
+	PublicAccessBlockConfig,
 	S3BucketList,
 	S3Tag,
 	StorageObject
@@ -245,6 +247,35 @@ export function parseListObjectVersions(xml: string): ObjectVersionItem[] {
 
 export function buildLegalHoldXml(status: 'ON' | 'OFF'): string {
 	return `<LegalHold xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>${status}</Status></LegalHold>`;
+}
+
+export function parsePublicAccessBlock(xml: string): PublicAccessBlockConfig {
+	const doc = parseXml(xml);
+	return {
+		blockPublicAcls: getTextContent(doc, 'BlockPublicAcls') === 'true',
+		ignorePublicAcls: getTextContent(doc, 'IgnorePublicAcls') === 'true',
+		blockPublicPolicy: getTextContent(doc, 'BlockPublicPolicy') === 'true',
+		restrictPublicBuckets: getTextContent(doc, 'RestrictPublicBuckets') === 'true'
+	};
+}
+
+export function buildPublicAccessBlockXml(config: PublicAccessBlockConfig): string {
+	return `<PublicAccessBlockConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><BlockPublicAcls>${config.blockPublicAcls}</BlockPublicAcls><IgnorePublicAcls>${config.ignorePublicAcls}</IgnorePublicAcls><BlockPublicPolicy>${config.blockPublicPolicy}</BlockPublicPolicy><RestrictPublicBuckets>${config.restrictPublicBuckets}</RestrictPublicBuckets></PublicAccessBlockConfiguration>`;
+}
+
+export function parseOwnershipControls(xml: string): BucketObjectOwnership {
+	const doc = parseXml(xml);
+	const val = getTextContent(doc, 'ObjectOwnership')?.trim() ?? '';
+	if (val === 'BucketOwnerEnforced' || val === 'BucketOwnerPreferred' || val === 'ObjectWriter') {
+		return val;
+	}
+	return '';
+}
+
+export function buildOwnershipControlsXml(
+	ownership: 'BucketOwnerEnforced' | 'BucketOwnerPreferred' | 'ObjectWriter'
+): string {
+	return `<OwnershipControls xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ObjectOwnership>${ownership}</ObjectOwnership></Rule></OwnershipControls>`;
 }
 
 function parseXml(xml: string): Document {

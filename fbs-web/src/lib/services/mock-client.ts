@@ -4,6 +4,7 @@ import type {
 	Bucket,
 	BucketLocation,
 	BucketObjectLockConfig,
+	BucketObjectOwnership,
 	BucketVersioningStatus,
 	CopyObjectRequest,
 	CopyObjectResult,
@@ -20,6 +21,7 @@ import type {
 	ObjectListingV1,
 	ObjectMetadata,
 	ObjectVersionItem,
+	PublicAccessBlockConfig,
 	PublicObjectUrl,
 	PublicObjectUrlOptions,
 	S3BucketList,
@@ -284,6 +286,10 @@ export class MockFbsClient implements FbsClient {
 	private bucketLifecycle = new Map<string, string>();
 	private objectTags = new Map<string, S3Tag[]>();
 	private objectLegalHold = new Map<string, 'ON' | 'OFF'>();
+	private bucketPolicies = new Map<string, string>();
+	private bucketPublicAccessBlock = new Map<string, PublicAccessBlockConfig>();
+	private bucketOwnership = new Map<string, BucketObjectOwnership>();
+	private bucketCors = new Map<string, string>();
 	private grants: BucketGrant[] = [
 		{
 			id: 'gnt_001',
@@ -870,6 +876,66 @@ export class MockFbsClient implements FbsClient {
 	async putObjectLegalHold(bucket: string, key: string, status: 'ON' | 'OFF'): Promise<void> {
 		await delay(80);
 		this.objectLegalHold.set(`${bucket}/${key}`, status);
+	}
+
+	async getBucketPolicy(bucket: string): Promise<string | null> {
+		await delay(80);
+		return this.bucketPolicies.get(bucket) ?? null;
+	}
+
+	async putBucketPolicy(bucket: string, policyJson: string): Promise<void> {
+		await delay(80);
+		this.bucketPolicies.set(bucket, policyJson);
+	}
+
+	async deleteBucketPolicy(bucket: string): Promise<void> {
+		await delay(80);
+		this.bucketPolicies.delete(bucket);
+	}
+
+	async getPublicAccessBlock(bucket: string): Promise<PublicAccessBlockConfig> {
+		await delay(80);
+		return (
+			this.bucketPublicAccessBlock.get(bucket) ?? {
+				blockPublicAcls: false,
+				ignorePublicAcls: false,
+				blockPublicPolicy: false,
+				restrictPublicBuckets: false
+			}
+		);
+	}
+
+	async putPublicAccessBlock(bucket: string, config: PublicAccessBlockConfig): Promise<void> {
+		await delay(80);
+		this.bucketPublicAccessBlock.set(bucket, { ...config });
+	}
+
+	async getBucketOwnershipControls(bucket: string): Promise<BucketObjectOwnership> {
+		await delay(80);
+		return this.bucketOwnership.get(bucket) ?? 'BucketOwnerEnforced';
+	}
+
+	async putBucketOwnershipControls(
+		bucket: string,
+		ownership: 'BucketOwnerEnforced' | 'BucketOwnerPreferred' | 'ObjectWriter'
+	): Promise<void> {
+		await delay(80);
+		this.bucketOwnership.set(bucket, ownership);
+	}
+
+	async getBucketCorsXml(bucket: string): Promise<string | null> {
+		await delay(80);
+		return this.bucketCors.get(bucket) ?? null;
+	}
+
+	async putBucketCorsXml(bucket: string, xml: string): Promise<void> {
+		await delay(80);
+		this.bucketCors.set(bucket, xml);
+	}
+
+	async deleteBucketCors(bucket: string): Promise<void> {
+		await delay(80);
+		this.bucketCors.delete(bucket);
 	}
 
 	private summarizeBucket(bucket: Bucket): Bucket {

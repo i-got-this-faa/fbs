@@ -28,10 +28,11 @@ type ObjectHandlers struct {
 	Lifecycle         *metadata.LifecycleRepository
 	Versions          *metadata.VersionRepository
 	OnlineTransitions bool
-	Users            metadata.UserRepository
-	SigV4Users       metadata.SigV4UserRepository
-	DisableSigV2     bool
-	Buckets          metadata.BucketRepository
+	Users                  metadata.UserRepository
+	SigV4Users             metadata.SigV4UserRepository
+	DisableSigV2           bool
+	DefaultObjectOwnership string
+	Buckets                metadata.BucketRepository
 	Objects           metadata.ObjectRepository
 	Activity          metadata.ActivityRepository
 	MultipartUploads  metadata.MultipartUploadRepository
@@ -188,6 +189,10 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	aclJSON, ok := h.parseWriteObjectACL(w, r, bucket)
+	if !ok {
+		return
+	}
 
 	pipeline, err := newChecksumPipeline(r)
 	if err != nil {
@@ -269,6 +274,7 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		RetentionMode:      lockHeaders.retentionMode,
 		RetainUntilDate:    lockHeaders.retainUntilDate,
 		LegalHoldStatus:    lockHeaders.legalHoldStatus,
+		ACLJSON:            aclJSON,
 		ChecksumCRC32:      cs["x-amz-checksum-crc32"],
 		ChecksumCRC32C:     cs["x-amz-checksum-crc32c"],
 		ChecksumCRC64NVME:  cs["x-amz-checksum-crc64nvme"],
