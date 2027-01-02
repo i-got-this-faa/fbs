@@ -21,6 +21,7 @@ pub struct ObjectHeaders {
     pub content_disposition: Option<String>,
     pub content_language: Option<String>,
     pub user_metadata: Vec<(String, String)>,
+    pub tags: Vec<(String, String)>,
 }
 
 pub struct FbsClient {
@@ -491,7 +492,18 @@ fn apply_object_headers<B>(
     for (k, v) in &headers.user_metadata {
         req = req.header(&format!("x-amz-meta-{k}"), v);
     }
+    if !headers.tags.is_empty() {
+        req = req.header("x-amz-tagging", &encode_tagging_header(&headers.tags));
+    }
     req
+}
+
+fn encode_tagging_header(tags: &[(String, String)]) -> String {
+    let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+    for (k, v) in tags {
+        serializer.append_pair(k, v);
+    }
+    serializer.finish()
 }
 
 fn read_full_chunk(file: &mut File, buf: &mut [u8]) -> Result<usize> {
@@ -722,6 +734,13 @@ mod tests {
         assert_eq!(
             build_complete_multipart_xml(&[(1, "\"abc\"".into()), (2, "\"def\"".into())]),
             r#"<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"abc"</ETag></Part><Part><PartNumber>2</PartNumber><ETag>"def"</ETag></Part></CompleteMultipartUpload>"#
+        );
+        assert_eq!(
+            encode_tagging_header(&[
+                ("env".into(), "prod".into()),
+                ("team".into(), "a&b c".into())
+            ]),
+            "env=prod&team=a%26b+c"
         );
     }
 

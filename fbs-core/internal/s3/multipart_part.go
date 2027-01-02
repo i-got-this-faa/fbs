@@ -238,10 +238,6 @@ func parsePartCopySource(w http.ResponseWriter, r *http.Request) (copySource, bo
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
 		return copySource{}, false
 	}
-	if source.versionID != "" {
-		WriteS3Error(w, r, http.StatusNotImplemented, codeNotImplemented, messageNotImplemented)
-		return copySource{}, false
-	}
 	if r.Header.Get("x-amz-copy-source-range") != "" && !requireSignedHeader(w, r, "x-amz-copy-source-range") {
 		return copySource{}, false
 	}
@@ -251,7 +247,23 @@ func parsePartCopySource(w http.ResponseWriter, r *http.Request) (copySource, bo
 // openCopySource opens the source object, limited to x-amz-copy-source-range
 // when the header is set. When ok is true the caller must call closeSource.
 func (h *ObjectHandlers) openCopySource(w http.ResponseWriter, r *http.Request, source copySource) (reader io.Reader, closeSource func(), ok bool) {
-	sourceObject, err := h.Objects.GetByKey(r.Context(), source.bucketName, source.key)
+	var (
+		sourceObject *metadata.Object
+		err          error
+	)
+	if source.versionID != "" && h.Versions != nil {
+		sourceObject, err = h.Versions.GetVersion(r.Context(), source.bucketName, source.key, source.versionID)
+		if errors.Is(err, metadata.ErrObjectNotFound) {
+			WriteS3Error(w, r, http.StatusNotFound, codeNoSuchVersion, "The specified version does not exist.")
+			return nil, nil, false
+		}
+		if err == nil && sourceObject.IsDeleteMarker {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, "The source of a copy request may not specifically refer to a delete marker by version id.")
+			return nil, nil, false
+		}
+	} else {
+		sourceObject, err = h.Objects.GetByKey(r.Context(), source.bucketName, source.key)
+	}
 	if errors.Is(err, metadata.ErrObjectNotFound) {
 		WriteS3Error(w, r, http.StatusNotFound, codeNoSuchKey, messageNoSuchKey)
 		return nil, nil, false

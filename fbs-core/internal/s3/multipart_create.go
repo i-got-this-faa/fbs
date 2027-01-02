@@ -48,6 +48,16 @@ func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	tags, err := parseTaggingHeader(r.Header.Get("x-amz-tagging"))
+	if err != nil {
+		writeTagValidationError(w, r, err)
+		return
+	}
+	lockHeaders, ok := h.parseObjectLockWriteHeaders(w, r, bucket)
+	if !ok {
+		return
+	}
+
 	upload := &metadata.MultipartUpload{
 		ID:                 h.newID(),
 		BucketName:         bucketName,
@@ -64,6 +74,10 @@ func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Re
 		Status:             metadata.MultipartUploadStatusActive,
 		CreatedAt:          h.now(),
 		UserMetadata:       parseMetadataHeaders(r),
+		Tags:               tags,
+		RetentionMode:      lockHeaders.retentionMode,
+		RetainUntilDate:    lockHeaders.retainUntilDate,
+		LegalHoldStatus:    lockHeaders.legalHoldStatus,
 	}
 	if err := h.MultipartUploads.Create(r.Context(), upload); err != nil {
 		h.logError("create multipart upload", err, bucketName, key, "")

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"uuid"
 )
 
 // MultipartUpload represents a row in the multipart_uploads table.
@@ -28,6 +29,10 @@ type MultipartUpload struct {
 	CreatedAt          time.Time
 	StatusUpdatedAt    time.Time
 	UserMetadata       map[string]string
+	Tags               map[string]string
+	RetentionMode      string
+	RetainUntilDate    string
+	LegalHoldStatus    string
 }
 
 // MultipartPart represents a row in the multipart_parts table.
@@ -107,12 +112,12 @@ func NewMultipartUploadRepository(db *sql.DB) MultipartUploadRepository {
 	return &sqliteMultipartUploadRepository{db: db}
 }
 
-const multipartUploadSelectColumns = `id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires`
+const multipartUploadSelectColumns = `id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires, tags_json, retention_mode, retain_until_date, legal_hold_status`
 
 func (r *sqliteMultipartUploadRepository) Create(ctx context.Context, upload *MultipartUpload) error {
 	const q = `
-		INSERT INTO multipart_uploads (id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		INSERT INTO multipart_uploads (id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires, tags_json, retention_mode, retain_until_date, legal_hold_status)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	if upload.ContentType == "" {
 		upload.ContentType = "application/octet-stream"
@@ -137,6 +142,14 @@ func (r *sqliteMultipartUploadRepository) Create(ctx context.Context, upload *Mu
 	if err != nil {
 		return fmt.Errorf("marshal user metadata: %w", err)
 	}
+	var tagsStr *string
+	if len(upload.Tags) > 0 {
+		s, err := marshalStringMap(upload.Tags)
+		if err != nil {
+			return fmt.Errorf("marshal upload tags: %w", err)
+		}
+		tagsStr = &s
+	}
 
 	_, err = r.db.ExecContext(ctx, q,
 		upload.ID,
@@ -155,6 +168,10 @@ func (r *sqliteMultipartUploadRepository) Create(ctx context.Context, upload *Mu
 		upload.ContentLanguage,
 		upload.CacheControl,
 		upload.Expires,
+		tagsStr,
+		upload.RetentionMode,
+		upload.RetainUntilDate,
+		upload.LegalHoldStatus,
 	)
 	if err != nil {
 		return fmt.Errorf("create multipart upload: %w", err)
@@ -396,8 +413,51 @@ func (r *sqliteMultipartUploadRepository) CompleteUpload(ctx context.Context, ob
 	if err := checkWritePreconditions(existing, ifMatch, ifNoneMatch); err != nil {
 		return "", err
 	}
-	if err := upsertObject(ctx, conn, obj); err != nil {
-		return "", err
+
+	var versioningStatus string
+	if err := conn.QueryRowContext(ctx, `SELECT versioning_status FROM buckets WHERE name = ?`, obj.BucketName).Scan(&versioningStatus); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrBucketNotFound
+		}
+		return "", fmt.Errorf("load bucket versioning for complete upload: %w", err)
+	}
+
+	replacedPath := existing.storagePath
+	if versioningStatus == "" {
+		obj.VersionID = "null"
+		obj.IsLatest = true
+		if err := upsertObject(ctx, conn, obj); err != nil {
+			return "", err
+		}
+	} else {
+		if err := snapshotLegacyObject(ctx, conn, obj.BucketName, obj.Key); err != nil {
+			return "", err
+		}
+		replacedPath = ""
+		if versioningStatus == VersioningSuspended {
+			obj.VersionID = "null"
+			var prevNullPath string
+			err := conn.QueryRowContext(ctx, `SELECT storage_path FROM object_versions WHERE bucket_name = ? AND key = ? AND version_id = 'null'`, obj.BucketName, obj.Key).Scan(&prevNullPath)
+			if err == nil && prevNullPath != "" && prevNullPath != obj.StoragePath {
+				replacedPath = prevNullPath
+			}
+			if _, err := conn.ExecContext(ctx, `DELETE FROM object_versions WHERE bucket_name = ? AND key = ? AND version_id = 'null'`, obj.BucketName, obj.Key); err != nil {
+				return "", err
+			}
+		} else if obj.VersionID == "" || obj.VersionID == "null" {
+			obj.VersionID = uuid.New().String()
+		}
+		if _, err := conn.ExecContext(ctx, `UPDATE object_versions SET is_latest = 0 WHERE bucket_name = ? AND key = ? AND is_latest = 1`, obj.BucketName, obj.Key); err != nil {
+			return "", err
+		}
+		obj.IsLatest = true
+		obj.IsDeleteMarker = false
+		if err := insertObjectVersion(ctx, conn, obj); err != nil {
+			return "", err
+		}
+		if err := upsertObject(ctx, conn, obj); err != nil {
+			return "", err
+		}
 	}
 
 	if _, err := conn.ExecContext(ctx,
@@ -410,7 +470,7 @@ func (r *sqliteMultipartUploadRepository) CompleteUpload(ctx context.Context, ob
 	if err := conn.commit(ctx); err != nil {
 		return "", fmt.Errorf("commit complete upload tx: %w", err)
 	}
-	return existing.storagePath, nil
+	return replacedPath, nil
 }
 
 // requireCompletingUpload confirms that this request's claim on the upload
@@ -553,9 +613,9 @@ func (r *sqliteMultipartUploadRepository) ListByBucket(ctx context.Context, buck
 func scanMultipartUpload(row rowScanner) (*MultipartUpload, error) {
 	var u MultipartUpload
 	var createdAt, statusUpdatedAt string
-	var metaStr, checksumAlgorithm sql.NullString
+	var metaStr, checksumAlgorithm, tagsStr sql.NullString
 
-	err := row.Scan(&u.ID, &u.BucketName, &u.Key, &u.ContentType, &u.Status, &createdAt, &statusUpdatedAt, &checksumAlgorithm, &metaStr, &u.StorageClass, &u.StorageTarget, &u.ContentEncoding, &u.ContentDisposition, &u.ContentLanguage, &u.CacheControl, &u.Expires)
+	err := row.Scan(&u.ID, &u.BucketName, &u.Key, &u.ContentType, &u.Status, &createdAt, &statusUpdatedAt, &checksumAlgorithm, &metaStr, &u.StorageClass, &u.StorageTarget, &u.ContentEncoding, &u.ContentDisposition, &u.ContentLanguage, &u.CacheControl, &u.Expires, &tagsStr, &u.RetentionMode, &u.RetainUntilDate, &u.LegalHoldStatus)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrMultipartUploadNotFound
 	}
@@ -576,6 +636,11 @@ func scanMultipartUpload(row rowScanner) (*MultipartUpload, error) {
 	if metaStr.Valid && metaStr.String != "" {
 		if err := json.Unmarshal([]byte(metaStr.String), &u.UserMetadata); err != nil {
 			return nil, fmt.Errorf("unmarshal user metadata: %w", err)
+		}
+	}
+	if tagsStr.Valid && tagsStr.String != "" {
+		if u.Tags, err = unmarshalStringMap(tagsStr.String); err != nil {
+			return nil, fmt.Errorf("unmarshal upload tags: %w", err)
 		}
 	}
 

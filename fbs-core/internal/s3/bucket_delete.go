@@ -27,6 +27,18 @@ func (h *ObjectHandlers) DeleteBucket(w http.ResponseWriter, r *http.Request) {
 		WriteS3Error(w, r, http.StatusConflict, codeBucketNotEmpty, messageBucketNotEmpty)
 		return
 	}
+	if h.Versions != nil {
+		hasVersions, err := h.Versions.HasAnyVersionInBucket(r.Context(), bucketName)
+		if err != nil {
+			h.logError("check bucket versions emptiness", err, bucketName, "", "")
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return
+		}
+		if hasVersions {
+			WriteS3Error(w, r, http.StatusConflict, codeBucketNotEmpty, messageBucketNotEmpty)
+			return
+		}
+	}
 
 	// Abort any pending multipart uploads before deleting the bucket.
 	// S3 allows deleting buckets with pending multipart uploads, but our FK

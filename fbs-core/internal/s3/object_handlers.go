@@ -26,6 +26,7 @@ import (
 
 type ObjectHandlers struct {
 	Lifecycle         *metadata.LifecycleRepository
+	Versions          *metadata.VersionRepository
 	OnlineTransitions bool
 	Users            metadata.UserRepository
 	SigV4Users       metadata.SigV4UserRepository
@@ -65,10 +66,11 @@ type completedUploadRecord struct {
 	bucketName string
 	key        string
 	partsKey   string
+	versionID  string
 	result     CompleteMultipartUploadResult
 }
 
-func (h *ObjectHandlers) recordCompletedUpload(uploadID, bucketName, key, partsKey string, res CompleteMultipartUploadResult) {
+func (h *ObjectHandlers) recordCompletedUpload(uploadID, bucketName, key, partsKey, versionID string, res CompleteMultipartUploadResult) {
 	const maxCompletedCache = 256
 	h.completedMu.Lock()
 	defer h.completedMu.Unlock()
@@ -87,6 +89,7 @@ func (h *ObjectHandlers) recordCompletedUpload(uploadID, bucketName, key, partsK
 		bucketName: bucketName,
 		key:        key,
 		partsKey:   partsKey,
+		versionID:  versionID,
 		result:     res,
 	}
 }
@@ -98,14 +101,14 @@ func (h *ObjectHandlers) hasCompletedUpload(uploadID, bucketName, key string) bo
 	return ok && rec.bucketName == bucketName && rec.key == key
 }
 
-func (h *ObjectHandlers) lookupCompletedUpload(uploadID, bucketName, key, partsKey string) (CompleteMultipartUploadResult, bool) {
+func (h *ObjectHandlers) lookupCompletedUpload(uploadID, bucketName, key, partsKey string) (CompleteMultipartUploadResult, string, bool) {
 	h.completedMu.Lock()
 	defer h.completedMu.Unlock()
 	rec, ok := h.completedMap[uploadID]
 	if !ok || rec.bucketName != bucketName || rec.key != key || rec.partsKey != partsKey {
-		return CompleteMultipartUploadResult{}, false
+		return CompleteMultipartUploadResult{}, "", false
 	}
-	return rec.result, true
+	return rec.result, rec.versionID, true
 }
 
 // parseMetadataHeaders extracts x-amz-meta-* headers from the request.
@@ -173,6 +176,15 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	storageClass, ok := requestDestinationClass(w, r, bucket)
+	if !ok {
+		return
+	}
+	tags, err := parseTaggingHeader(r.Header.Get("x-amz-tagging"))
+	if err != nil {
+		writeTagValidationError(w, r, err)
+		return
+	}
+	lockHeaders, ok := h.parseObjectLockWriteHeaders(w, r, bucket)
 	if !ok {
 		return
 	}
@@ -253,6 +265,10 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:          now,
 		UpdatedAt:          now,
 		UserMetadata:       parseMetadataHeaders(r),
+		Tags:               tags,
+		RetentionMode:      lockHeaders.retentionMode,
+		RetainUntilDate:    lockHeaders.retainUntilDate,
+		LegalHoldStatus:    lockHeaders.legalHoldStatus,
 		ChecksumCRC32:      cs["x-amz-checksum-crc32"],
 		ChecksumCRC32C:     cs["x-amz-checksum-crc32c"],
 		ChecksumCRC64NVME:  cs["x-amz-checksum-crc64nvme"],
@@ -260,7 +276,12 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 		ChecksumSHA256:     cs["x-amz-checksum-sha256"],
 	}
 
-	replacedPath, err := h.Objects.Replace(r.Context(), obj, r.Header.Get("If-Match"), r.Header.Get("If-None-Match"))
+	var replacedPath string
+	if h.Versions != nil && bucket.VersioningStatus != "" {
+		replacedPath, err = h.Versions.PutVersion(r.Context(), bucket, obj, r.Header.Get("If-Match"), r.Header.Get("If-None-Match"))
+	} else {
+		replacedPath, err = h.Objects.Replace(r.Context(), obj, r.Header.Get("If-Match"), r.Header.Get("If-None-Match"))
+	}
 	if err != nil {
 		h.logError("create object metadata", err, bucketName, key, storagePath)
 		// Write always creates a new unique file, so on metadata failure we must
@@ -276,6 +297,9 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("ETag", quoteETag(obj.ETag))
+	if bucket.VersioningStatus != "" {
+		w.Header().Set("x-amz-version-id", obj.EffectiveVersionID())
+	}
 	for name, value := range cs {
 		w.Header().Set(name, value)
 	}
@@ -522,19 +546,55 @@ func (h *ObjectHandlers) GetObjectAttributes(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *ObjectHandlers) DeleteObject(w http.ResponseWriter, r *http.Request) {
-	if h.rejectUnsupportedDeleteHeaders(w, r) {
-		return
-	}
 	bucketName, key := objectRouteParams(r)
 	if key == "" {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
 		return
 	}
-	if !h.ensureBucketAction(w, r, bucketName, iam.ActionDeleteObject, key, "") {
+	bucket, ok := h.loadBucketForAction(w, r, bucketName, iam.ActionDeleteObject, key, "")
+	if !ok {
 		return
 	}
 
 	ifMatch := strings.TrimSpace(r.Header.Get("If-Match"))
+	versionID := r.URL.Query().Get("versionId")
+	bypassGovernance := strings.EqualFold(strings.TrimSpace(r.Header.Get("x-amz-bypass-governance-retention")), "true")
+
+	if h.Versions != nil {
+		res, err := h.Versions.DeleteObjectVersioned(r.Context(), bucket, key, versionID, ifMatch, bypassGovernance, h.now())
+		if errors.Is(err, metadata.ErrPreconditionFailed) {
+			WriteS3Error(w, r, http.StatusPreconditionFailed, codePreconditionFailed, messagePreconditionFailed)
+			return
+		}
+		if errors.Is(err, metadata.ErrObjectNotFound) {
+			WriteS3Error(w, r, http.StatusNotFound, codeNoSuchKey, messageNoSuchKey)
+			return
+		}
+		if errors.Is(err, metadata.ErrObjectLocked) {
+			WriteS3Error(w, r, http.StatusForbidden, codeAccessDenied, "Access Denied because object is protected by Object Lock.")
+			return
+		}
+		if err != nil {
+			h.logError("delete object", err, bucketName, key, "")
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return
+		}
+		if res.StoragePathToDelete != "" {
+			h.deleteStoredFile(res.StoragePathToDelete, "delete object backing file", bucketName, key)
+		}
+		if res.IsDeleteMarker {
+			w.Header().Set("x-amz-delete-marker", "true")
+		}
+		if res.VersionID != "" {
+			w.Header().Set("x-amz-version-id", res.VersionID)
+		}
+		if res.Existed && res.DeletedObject != nil {
+			h.recordActivity(r, metadata.ActivityDeleteObject, bucketName, key, res.DeletedObject.Size, res.DeletedObject.ETag)
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	var (
 		obj     *metadata.Object
 		existed bool

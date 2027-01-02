@@ -26,8 +26,9 @@ type deleteObjectsRequest struct {
 }
 
 type deleteObjectRequest struct {
-	Key  string `xml:"Key"`
-	ETag string `xml:"ETag,omitempty"`
+	Key       string `xml:"Key"`
+	VersionID string `xml:"VersionId,omitempty"`
+	ETag      string `xml:"ETag,omitempty"`
 }
 
 type deleteObjectsResult struct {
@@ -38,19 +39,20 @@ type deleteObjectsResult struct {
 }
 
 type deletedObjectEntry struct {
-	Key string `xml:"Key"`
+	Key                   string `xml:"Key"`
+	VersionID             string `xml:"VersionId,omitempty"`
+	DeleteMarker          bool   `xml:"DeleteMarker,omitempty"`
+	DeleteMarkerVersionID string `xml:"DeleteMarkerVersionId,omitempty"`
 }
 
 type deleteObjectError struct {
-	Key     string `xml:"Key"`
-	Code    string `xml:"Code"`
-	Message string `xml:"Message"`
+	Key       string `xml:"Key"`
+	VersionID string `xml:"VersionId,omitempty"`
+	Code      string `xml:"Code"`
+	Message   string `xml:"Message"`
 }
 
 func (h *ObjectHandlers) DeleteObjects(w http.ResponseWriter, r *http.Request) {
-	if h.rejectUnsupportedDeleteHeaders(w, r) {
-		return
-	}
 	bucketName := chiBucketParam(r)
 	bucket, ok := h.loadBucket(w, r, bucketName)
 	if !ok {
@@ -92,6 +94,7 @@ func (h *ObjectHandlers) DeleteObjects(w http.ResponseWriter, r *http.Request) {
 		Deleted: make([]deletedObjectEntry, 0, len(req.Objects)),
 		Errors:  make([]deleteObjectError, 0),
 	}
+	bypassGovernance := strings.EqualFold(strings.TrimSpace(r.Header.Get("x-amz-bypass-governance-retention")), "true")
 	for _, requestedObject := range req.Objects {
 		key := requestedObject.Key
 		allowed, authErr := h.authorizeQuiet(r, iam.ActionDeleteObject, bucketName, key, bucket)
@@ -104,10 +107,65 @@ func (h *ObjectHandlers) DeleteObjects(w http.ResponseWriter, r *http.Request) {
 			// Quiet mode suppresses <Deleted> entries only; per-key <Error>
 			// entries must still be returned (AWS S3 multi-delete contract).
 			result.Errors = append(result.Errors, deleteObjectError{
-				Key:     key,
-				Code:    codeAccessDenied,
-				Message: messageAccessDenied,
+				Key:       key,
+				VersionID: requestedObject.VersionID,
+				Code:      codeAccessDenied,
+				Message:   messageAccessDenied,
 			})
+			continue
+		}
+
+		if h.Versions != nil {
+			res, delErr := h.Versions.DeleteObjectVersioned(r.Context(), bucket, key, requestedObject.VersionID, strings.TrimSpace(requestedObject.ETag), bypassGovernance, h.now())
+			if errors.Is(delErr, metadata.ErrPreconditionFailed) {
+				result.Errors = append(result.Errors, deleteObjectError{
+					Key:       key,
+					VersionID: requestedObject.VersionID,
+					Code:      codePreconditionFailed,
+					Message:   messagePreconditionFailed,
+				})
+				continue
+			}
+			if errors.Is(delErr, metadata.ErrObjectNotFound) {
+				result.Errors = append(result.Errors, deleteObjectError{
+					Key:       key,
+					VersionID: requestedObject.VersionID,
+					Code:      codeNoSuchKey,
+					Message:   messageNoSuchKey,
+				})
+				continue
+			}
+			if errors.Is(delErr, metadata.ErrObjectLocked) {
+				result.Errors = append(result.Errors, deleteObjectError{
+					Key:       key,
+					VersionID: requestedObject.VersionID,
+					Code:      codeAccessDenied,
+					Message:   "Access Denied because object is protected by Object Lock.",
+				})
+				continue
+			}
+			if delErr != nil {
+				h.logError("delete object in batch", delErr, bucketName, key, "")
+				WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+				return
+			}
+			if res.StoragePathToDelete != "" {
+				h.deleteStoredFile(res.StoragePathToDelete, "delete object backing file in batch", bucketName, key)
+			}
+			if res.Existed && res.DeletedObject != nil {
+				h.recordActivity(r, metadata.ActivityDeleteObject, bucketName, key, res.DeletedObject.Size, res.DeletedObject.ETag)
+			}
+			if !req.Quiet {
+				entry := deletedObjectEntry{
+					Key:       key,
+					VersionID: requestedObject.VersionID,
+				}
+				if res.IsDeleteMarker {
+					entry.DeleteMarker = true
+					entry.DeleteMarkerVersionID = res.VersionID
+				}
+				result.Deleted = append(result.Deleted, entry)
+			}
 			continue
 		}
 

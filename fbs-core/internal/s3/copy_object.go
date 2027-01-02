@@ -45,13 +45,10 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
 		return
 	}
-	if source.versionID != "" {
-		h.NotImplemented(w, r)
-		return
-	}
 
 	// Copy requires get on source and put on destination (both checks always).
-	if !h.ensureBucketAction(w, r, source.bucketName, iam.ActionGetObject, source.key, "") {
+	sourceBucket, ok := h.loadBucketForAction(w, r, source.bucketName, iam.ActionGetObject, source.key, "")
+	if !ok {
 		return
 	}
 	bucket, ok := h.loadBucketForAction(w, r, destinationBucket, iam.ActionPutObject, destinationKey, "")
@@ -63,7 +60,20 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sourceObject, err := h.Objects.GetByKey(r.Context(), source.bucketName, source.key)
+	var sourceObject *metadata.Object
+	if source.versionID != "" && h.Versions != nil {
+		sourceObject, err = h.Versions.GetVersion(r.Context(), source.bucketName, source.key, source.versionID)
+		if errors.Is(err, metadata.ErrObjectNotFound) {
+			WriteS3Error(w, r, http.StatusNotFound, codeNoSuchVersion, "The specified version does not exist.")
+			return
+		}
+		if err == nil && sourceObject.IsDeleteMarker {
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, "The source of a copy request may not specifically refer to a delete marker by version id.")
+			return
+		}
+	} else {
+		sourceObject, err = h.Objects.GetByKey(r.Context(), source.bucketName, source.key)
+	}
 	if errors.Is(err, metadata.ErrObjectNotFound) {
 		WriteS3Error(w, r, http.StatusNotFound, codeNoSuchKey, messageNoSuchKey)
 		return
@@ -75,8 +85,29 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	directive := strings.ToUpper(strings.TrimSpace(r.Header.Get("x-amz-metadata-directive")))
-	if source.bucketName == destinationBucket && source.key == destinationKey &&
-		(directive == "" || directive == "COPY") && class == sourceObject.EffectiveStorageClass() {
+	taggingDirective := strings.ToUpper(strings.TrimSpace(r.Header.Get("x-amz-tagging-directive")))
+	var tags map[string]string
+	switch taggingDirective {
+	case "", "COPY":
+		tags = sourceObject.Tags
+	case "REPLACE":
+		tags, err = parseTaggingHeader(r.Header.Get("x-amz-tagging"))
+		if err != nil {
+			writeTagValidationError(w, r, err)
+			return
+		}
+	default:
+		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, "Invalid x-amz-tagging-directive value.")
+		return
+	}
+	lockHeaders, ok := h.parseObjectLockWriteHeaders(w, r, bucket)
+	if !ok {
+		return
+	}
+
+	if source.bucketName == destinationBucket && source.key == destinationKey && source.versionID == "" &&
+		(directive == "" || directive == "COPY") && (taggingDirective == "" || taggingDirective == "COPY") &&
+		class == sourceObject.EffectiveStorageClass() {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, "This copy request is illegal because it is trying to copy an object to itself without changing the object's metadata or storage class.")
 		return
 	}
@@ -150,8 +181,17 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:          now,
 		UpdatedAt:          now,
 		UserMetadata:       userMeta,
+		Tags:               tags,
+		RetentionMode:      lockHeaders.retentionMode,
+		RetainUntilDate:    lockHeaders.retainUntilDate,
+		LegalHoldStatus:    lockHeaders.legalHoldStatus,
 	}
-	replacedPath, err := h.Objects.Replace(r.Context(), destinationObject, r.Header.Get("If-Match"), r.Header.Get("If-None-Match"))
+	var replacedPath string
+	if h.Versions != nil && bucket.VersioningStatus != "" {
+		replacedPath, err = h.Versions.PutVersion(r.Context(), bucket, destinationObject, r.Header.Get("If-Match"), r.Header.Get("If-None-Match"))
+	} else {
+		replacedPath, err = h.Objects.Replace(r.Context(), destinationObject, r.Header.Get("If-Match"), r.Header.Get("If-None-Match"))
+	}
 	if err != nil {
 		h.logError("create copied object metadata", err, destinationBucket, destinationKey, storagePath)
 		h.deleteStoredFile(storagePath, "discard failed object copy", destinationBucket, destinationKey)
@@ -166,6 +206,12 @@ func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/xml")
 	w.Header().Set("ETag", quoteETag(destinationObject.ETag))
+	if sourceBucket.VersioningStatus != "" {
+		w.Header().Set("x-amz-copy-source-version-id", sourceObject.EffectiveVersionID())
+	}
+	if bucket.VersioningStatus != "" {
+		w.Header().Set("x-amz-version-id", destinationObject.EffectiveVersionID())
+	}
 	w.WriteHeader(http.StatusOK)
 	_ = xml.NewEncoder(w).Encode(copyObjectResult{
 		LastModified: now.Format("2006-01-02T15:04:05.000Z"),

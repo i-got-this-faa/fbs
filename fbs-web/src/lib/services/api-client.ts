@@ -3,6 +3,8 @@ import type {
 	ActivityItem,
 	Bucket,
 	BucketLocation,
+	BucketObjectLockConfig,
+	BucketVersioningStatus,
 	CopyObjectRequest,
 	CopyObjectResult,
 	CreateKeyRequest,
@@ -17,9 +19,11 @@ import type {
 	ObjectListing,
 	ObjectListingV1,
 	ObjectMetadata,
+	ObjectVersionItem,
 	PublicObjectUrl,
 	PublicObjectUrlOptions,
 	S3BucketList,
+	S3Tag,
 	ServerConfig,
 	StorageObject,
 	UpdateKeyRequest,
@@ -45,16 +49,24 @@ import {
 	uploadToDrive
 } from './drive-transfer';
 import { completeMultipartUpload } from './multipart-completion';
-import { sha256Hex } from '$lib/utils/crypto';
+import { sha256Base64, sha256Hex } from '$lib/utils/crypto';
 import {
+	buildBucketVersioningXml,
 	buildCompleteMultipartUploadXml,
 	buildDeleteObjectsXml,
+	buildLegalHoldXml,
+	buildObjectLockConfigXml,
+	buildTaggingXml,
 	parseBucketLocation,
+	parseBucketVersioning,
 	parseCopyObjectResult,
 	parseDeleteObjectsResult,
 	parseInitiateMultipartUploadResult,
 	parseListBuckets,
-	parseListObjectsV1
+	parseListObjectsV1,
+	parseListObjectVersions,
+	parseObjectLockConfig,
+	parseTagging
 } from '$lib/utils/s3-xml';
 
 const DEFAULT_MULTIPART_THRESHOLD_BYTES = 8 * 1024 * 1024;
@@ -701,6 +713,10 @@ export class FbsApiClient implements FbsClient {
 		};
 		const hasChecksums = Object.values(checksums).some(Boolean);
 
+		const lockMode = res.headers.get('x-amz-object-lock-mode');
+		const legalHold = res.headers.get('x-amz-object-lock-legal-hold');
+		const tagCountRaw = res.headers.get('x-amz-tagging-count');
+
 		return {
 			key,
 			bucketName: bucket,
@@ -713,6 +729,12 @@ export class FbsApiClient implements FbsClient {
 			cacheControl: res.headers.get('cache-control') ?? undefined,
 			expires: res.headers.get('expires') ?? undefined,
 			storageClass: res.headers.get('x-amz-storage-class') ?? 'STANDARD',
+			versionId: res.headers.get('x-amz-version-id') ?? undefined,
+			taggingCount: tagCountRaw ? Number(tagCountRaw) : undefined,
+			objectLockMode: lockMode === 'GOVERNANCE' || lockMode === 'COMPLIANCE' ? lockMode : undefined,
+			objectLockRetainUntilDate:
+				res.headers.get('x-amz-object-lock-retain-until-date') ?? undefined,
+			objectLockLegalHold: legalHold === 'ON' || legalHold === 'OFF' ? legalHold : undefined,
 			checksums: hasChecksums ? checksums : undefined,
 			userMetadata: Object.keys(userMetadata).length > 0 ? userMetadata : undefined,
 			lastModified: res.headers.get('last-modified') ?? new Date().toISOString()
@@ -998,6 +1020,188 @@ export class FbsApiClient implements FbsClient {
 		}
 		const body = (await res.json()) as ManagementTransferOwnershipResponse;
 		return mapBucket(body.bucket);
+	}
+
+	// ── Data protection (S3 XML) ─────────────────────────────────────────
+	async getBucketVersioning(bucket: string): Promise<BucketVersioningStatus> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?versioning`);
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load versioning status');
+		}
+		return parseBucketVersioning(await res.text());
+	}
+
+	async putBucketVersioning(bucket: string, status: 'Enabled' | 'Suspended'): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?versioning`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body: buildBucketVersioningXml(status)
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to update versioning status');
+		}
+	}
+
+	async getBucketTagging(bucket: string): Promise<S3Tag[]> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?tagging`);
+		if (res.status === 404) return [];
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load bucket tags');
+		}
+		return parseTagging(await res.text());
+	}
+
+	async putBucketTagging(bucket: string, tags: S3Tag[]): Promise<void> {
+		if (tags.length === 0) {
+			await this.deleteBucketTagging(bucket);
+			return;
+		}
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?tagging`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body: buildTaggingXml(tags)
+		});
+		if (!res.ok && res.status !== 204) {
+			await this.throwS3Error(res, 'Failed to save bucket tags');
+		}
+	}
+
+	async deleteBucketTagging(bucket: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?tagging`, {
+			method: 'DELETE'
+		});
+		if (!res.ok && res.status !== 204) {
+			await this.throwS3Error(res, 'Failed to delete bucket tags');
+		}
+	}
+
+	async getBucketObjectLock(bucket: string): Promise<BucketObjectLockConfig> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?object-lock`);
+		if (res.status === 404) return { enabled: false };
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load Object Lock configuration');
+		}
+		return parseObjectLockConfig(await res.text());
+	}
+
+	async putBucketObjectLock(bucket: string, config: BucketObjectLockConfig): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?object-lock`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body: buildObjectLockConfigXml(config)
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to update Object Lock configuration');
+		}
+	}
+
+	async getBucketLifecycleXml(bucket: string): Promise<string | null> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?lifecycle`);
+		if (res.status === 404) return null;
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load lifecycle rules');
+		}
+		return res.text();
+	}
+
+	async putBucketLifecycleXml(bucket: string, xml: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?lifecycle`, {
+			method: 'PUT',
+			headers: {
+				'Content-Type': 'application/xml',
+				'x-amz-checksum-sha256': await sha256Base64(xml)
+			},
+			body: xml
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to save lifecycle rules');
+		}
+	}
+
+	async deleteBucketLifecycle(bucket: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?lifecycle`, {
+			method: 'DELETE'
+		});
+		if (!res.ok && res.status !== 204) {
+			await this.throwS3Error(res, 'Failed to delete lifecycle rules');
+		}
+	}
+
+	async listObjectVersions(bucket: string, prefix?: string): Promise<ObjectVersionItem[]> {
+		const params = new URLSearchParams();
+		if (prefix) params.set('prefix', prefix);
+		const qs = params.toString();
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?versions${qs ? `&${qs}` : ''}`);
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to list object versions');
+		}
+		return parseListObjectVersions(await res.text());
+	}
+
+	async getObjectTagging(bucket: string, key: string, versionId?: string): Promise<S3Tag[]> {
+		const vq = versionId ? `&versionId=${encodeURIComponent(versionId)}` : '';
+		const res = await this.s3Fetch(
+			`/${encodeBucketName(bucket)}/${encodeObjectKeyPath(key)}?tagging${vq}`
+		);
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load object tags');
+		}
+		return parseTagging(await res.text());
+	}
+
+	async putObjectTagging(
+		bucket: string,
+		key: string,
+		tags: S3Tag[],
+		versionId?: string
+	): Promise<void> {
+		if (tags.length === 0) {
+			await this.deleteObjectTagging(bucket, key, versionId);
+			return;
+		}
+		const vq = versionId ? `&versionId=${encodeURIComponent(versionId)}` : '';
+		const res = await this.s3Fetch(
+			`/${encodeBucketName(bucket)}/${encodeObjectKeyPath(key)}?tagging${vq}`,
+			{
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/xml' },
+				body: buildTaggingXml(tags)
+			}
+		);
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to save object tags');
+		}
+	}
+
+	async deleteObjectTagging(bucket: string, key: string, versionId?: string): Promise<void> {
+		const vq = versionId ? `&versionId=${encodeURIComponent(versionId)}` : '';
+		const res = await this.s3Fetch(
+			`/${encodeBucketName(bucket)}/${encodeObjectKeyPath(key)}?tagging${vq}`,
+			{ method: 'DELETE' }
+		);
+		if (!res.ok && res.status !== 204) {
+			await this.throwS3Error(res, 'Failed to delete object tags');
+		}
+	}
+
+	async putObjectLegalHold(
+		bucket: string,
+		key: string,
+		status: 'ON' | 'OFF',
+		versionId?: string
+	): Promise<void> {
+		const vq = versionId ? `&versionId=${encodeURIComponent(versionId)}` : '';
+		const res = await this.s3Fetch(
+			`/${encodeBucketName(bucket)}/${encodeObjectKeyPath(key)}?legal-hold${vq}`,
+			{
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/xml' },
+				body: buildLegalHoldXml(status)
+			}
+		);
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to update legal hold');
+		}
 	}
 }
 

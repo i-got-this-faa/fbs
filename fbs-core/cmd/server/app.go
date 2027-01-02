@@ -65,6 +65,7 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 	app := &app{
 		objects: &s3.ObjectHandlers{
 			Lifecycle:         metadata.NewLifecycleRepository(db, cache),
+			Versions:          metadata.NewVersionRepository(db, cache),
 			OnlineTransitions: onlineTransitions,
 			Users:             userRepo,
 			SigV4Users:        sigv4UserRepo,
@@ -140,15 +141,31 @@ func newAuthChain(devMode, disableSigV2 bool, users metadata.UserRepository, sig
 // directories that no metadata row references.
 func reconcileStorage(ctx context.Context, store storage.DiskEngine, db *sql.DB, allowMassQuarantine bool, logger *slog.Logger) error {
 	objects := metadata.NewObjectRepository(db)
+	versions := metadata.NewVersionRepository(db, nil)
 	report, err := store.Reconcile(ctx, func(bucketName string) ([]string, error) {
 		bucketObjects, err := objectops.ListAllObjects(ctx, objects, bucketName)
 		if err != nil {
 			return nil, err
 		}
+		seen := make(map[string]struct{}, len(bucketObjects))
 		paths := make([]string, 0, len(bucketObjects))
 		for _, object := range bucketObjects {
-			if !strings.HasPrefix(object.StoragePath, metadata.DrivePathPrefix) {
+			if object.StoragePath != "" && !strings.HasPrefix(object.StoragePath, metadata.DrivePathPrefix) {
+				seen[object.StoragePath] = struct{}{}
 				paths = append(paths, object.StoragePath)
+			}
+		}
+		versionPaths, err := versions.ListAllStoragePaths(ctx, bucketName)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range versionPaths {
+			if p == "" || strings.HasPrefix(p, metadata.DrivePathPrefix) {
+				continue
+			}
+			if _, ok := seen[p]; !ok {
+				seen[p] = struct{}{}
+				paths = append(paths, p)
 			}
 		}
 		return paths, nil

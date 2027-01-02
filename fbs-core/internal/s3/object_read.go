@@ -82,12 +82,43 @@ func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Reques
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
 		return nil, false
 	}
-	if !h.ensureBucketAction(w, r, bucketName, iam.ActionGetObject, key, "") {
+	bucket, ok := h.loadBucketForAction(w, r, bucketName, iam.ActionGetObject, key, "")
+	if !ok {
 		return nil, false
+	}
+
+	versionID := r.URL.Query().Get("versionId")
+	if versionID != "" && h.Versions != nil {
+		obj, err := h.Versions.GetVersion(r.Context(), bucketName, key, versionID)
+		if errors.Is(err, metadata.ErrObjectNotFound) {
+			WriteS3Error(w, r, http.StatusNotFound, codeNoSuchVersion, "The specified version does not exist.")
+			return nil, false
+		}
+		if err != nil {
+			h.logError("load object version metadata", err, bucketName, key, "")
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return nil, false
+		}
+		if obj.IsDeleteMarker {
+			w.Header().Set("x-amz-delete-marker", "true")
+			w.Header().Set("x-amz-version-id", obj.EffectiveVersionID())
+			WriteS3Error(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "The specified method is not allowed against this resource.")
+			return nil, false
+		}
+		if bucket.VersioningStatus != "" {
+			w.Header().Set("x-amz-version-id", obj.EffectiveVersionID())
+		}
+		return obj, true
 	}
 
 	obj, err := h.Objects.GetByKey(r.Context(), bucketName, key)
 	if errors.Is(err, metadata.ErrObjectNotFound) {
+		if h.Versions != nil && bucket.VersioningStatus != "" {
+			if latest, lErr := h.Versions.GetLatestVersion(r.Context(), bucketName, key); lErr == nil && latest.IsDeleteMarker {
+				w.Header().Set("x-amz-delete-marker", "true")
+				w.Header().Set("x-amz-version-id", latest.EffectiveVersionID())
+			}
+		}
 		WriteS3Error(w, r, http.StatusNotFound, codeNoSuchKey, messageNoSuchKey)
 		return nil, false
 	}
@@ -95,6 +126,9 @@ func (h *ObjectHandlers) loadObjectForRead(w http.ResponseWriter, r *http.Reques
 		h.logError("load object metadata", err, bucketName, key, "")
 		WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
 		return nil, false
+	}
+	if bucket.VersioningStatus != "" {
+		w.Header().Set("x-amz-version-id", obj.EffectiveVersionID())
 	}
 
 	return obj, true
@@ -256,6 +290,19 @@ func setObjectHeadersWithOverrides(w http.ResponseWriter, r *http.Request, obj *
 	}
 
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if obj.VersionID != "" && obj.VersionID != "null" {
+		w.Header().Set("x-amz-version-id", obj.VersionID)
+	}
+	if len(obj.Tags) > 0 {
+		w.Header().Set("x-amz-tagging-count", strconv.Itoa(len(obj.Tags)))
+	}
+	if obj.RetentionMode != "" && obj.RetainUntilDate != "" {
+		w.Header().Set("x-amz-object-lock-mode", obj.RetentionMode)
+		w.Header().Set("x-amz-object-lock-retain-until-date", obj.RetainUntilDate)
+	}
+	if obj.LegalHoldStatus != "" {
+		w.Header().Set("x-amz-object-lock-legal-hold", obj.LegalHoldStatus)
+	}
 	if obj.IsMultipart && obj.PartsCount > 0 {
 		w.Header().Set("x-amz-mp-parts-count", strconv.Itoa(obj.PartsCount))
 	}

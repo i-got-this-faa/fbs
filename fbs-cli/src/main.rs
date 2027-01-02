@@ -74,6 +74,10 @@ enum Command {
         #[arg(long = "meta", value_name = "KEY=VALUE")]
         meta: Vec<String>,
 
+        /// Set S3 object tags as KEY=VALUE (repeatable, up to 10 tags).
+        #[arg(long = "tag", value_name = "KEY=VALUE")]
+        tag: Vec<String>,
+
         /// Emit structured JSON instead of only the URL.
         #[arg(long)]
         json: bool,
@@ -143,6 +147,7 @@ fn main() {
             content_disposition,
             content_language,
             meta,
+            tag,
             json,
         } => fbs_cli::commands::upload(fbs_cli::commands::UploadArgs {
             file,
@@ -157,6 +162,7 @@ fn main() {
             content_disposition,
             content_language,
             meta,
+            tag,
             json,
         }),
         Command::List {

@@ -75,8 +75,24 @@ func (h *ObjectHandlers) CreateBucket(w http.ResponseWriter, r *http.Request) {
 		}
 		defaultClass = values[0]
 	}
+	objectLockEnabled := false
+	versioningStatus := ""
+	if rawLock := strings.TrimSpace(r.Header.Get("x-amz-bucket-object-lock-enabled")); rawLock != "" {
+		switch strings.ToLower(rawLock) {
+		case "true":
+			objectLockEnabled = true
+			versioningStatus = metadata.VersioningEnabled
+		case "false":
+		default:
+			WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, messageInvalidArgument)
+			return
+		}
+	}
+
 	if err := h.Buckets.Create(r.Context(), &metadata.Bucket{
 		DefaultStorageClass: defaultClass,
+		VersioningStatus:    versioningStatus,
+		ObjectLockEnabled:   objectLockEnabled,
 		Name:                bucketName,
 		OwnerID:             ownerID,
 		CreatedAt:           h.now(),
