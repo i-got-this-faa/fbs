@@ -134,19 +134,27 @@ func BucketCORSMiddleware(buckets metadata.BucketRepository, globalOrigins []str
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := strings.TrimSpace(r.Header.Get("Origin"))
-			if origin == "" {
+			bucketName, ok := extractS3BucketFromPath(r.URL.Path)
+			if !ok {
 				next.ServeHTTP(w, r)
 				return
 			}
-			bucketName, ok := extractS3BucketFromPath(r.URL.Path)
-			if !ok {
+			if origin == "" {
+				if r.Method == http.MethodOptions {
+					WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, "Insufficient information. Origin request header needed.")
+					return
+				}
 				next.ServeHTTP(w, r)
 				return
 			}
 
 			bucket, err := buckets.GetByName(r.Context(), bucketName)
 			if err != nil {
-				if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && !matchesGlobalOrigin(origin, globalOrigins) {
+				if r.Method == http.MethodOptions && !matchesGlobalOrigin(origin, globalOrigins) {
+					if r.Header.Get("Access-Control-Request-Method") == "" {
+						WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, "Insufficient information. Access-Control-Request-Method header needed.")
+						return
+					}
 					WriteS3Error(w, r, http.StatusForbidden, codeAccessForbidden, "CORSResponse: This CORS request is not allowed.")
 					return
 				}
@@ -154,8 +162,16 @@ func BucketCORSMiddleware(buckets metadata.BucketRepository, globalOrigins []str
 				return
 			}
 			cfg := parseBucketCORS(bucket)
-			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+			if r.Method == http.MethodOptions {
 				reqMethod := strings.ToUpper(strings.TrimSpace(r.Header.Get("Access-Control-Request-Method")))
+				if reqMethod == "" {
+					if matchesGlobalOrigin(origin, globalOrigins) {
+						next.ServeHTTP(w, r)
+						return
+					}
+					WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, "Insufficient information. Access-Control-Request-Method header needed.")
+					return
+				}
 				reqHeaders := parseCSVHeaders(r.Header.Get("Access-Control-Request-Headers"))
 				if rule, matched := matchCORSRule(cfg, origin, reqMethod, reqHeaders); matched {
 					applyBucketCORSHeaders(w, origin, rule, reqHeaders)

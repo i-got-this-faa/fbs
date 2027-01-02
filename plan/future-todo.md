@@ -109,7 +109,56 @@ These AWS-specific cloud services return clean `501 NotImplemented` errors:
 
 ### Layer 7: Compatibility Verification and Client Matrix (`s3/compat-verification`)
 
-- [ ] Fix `fbs-core/compat/s3-tests/run.sh` with pinned commit SHA and optional Docker execution mode.
-- [ ] Add `fbs-core/compat/client-matrix/` covering AWS CLI v2, boto3, AWS JS SDK v3, AWS Go SDK v2, minio-go, rclone, and restic over HTTP and HTTPS, path-style and virtual-hosted.
-- [ ] Run full ceph/s3-tests and client matrix against the full stack and record measured results in `compat/s3-tests/results/`, `plan/s3-compatibility.md`, `plan/future-todo.md`, `docs/minio-alternatives.md`, and `docs/surface-ledger.md`.
-- [ ] Add CI workflow snippet in `docs/development.md` (applying `.github/workflows/ci.yml` requires a GitHub token with `workflow` scope).
+- [x] Fix `fbs-core/compat/s3-tests/run.sh` with pinned commit SHA (`5b3987116eca0b4b8fa57d6b10f3db57bab196b6`) and optional Docker execution mode.
+- [x] Add `fbs-core/compat/client-matrix/` covering AWS CLI v2, boto3, AWS JS SDK v3, AWS Go SDK v2, minio-go, rclone, and restic over HTTP and HTTPS, path-style and virtual-hosted.
+- [x] Run full ceph/s3-tests and client matrix against the full stack and record measured results in `compat/s3-tests/results/`, `plan/s3-compatibility.md`, `plan/future-todo.md`, `docs/minio-alternatives.md`, and `docs/surface-ledger.md`.
+- [x] Add CI workflow snippet in `docs/development.md` (applying `.github/workflows/ci.yml` requires a GitHub token with `workflow` scope).
+
+## Measured Results (Full Stack Verification)
+
+Measured on 2027-01-02 against the compiled `s3/compat-verification` server binary (`--s3-domain s3.localhost` with local loopback TLS proxy for the client matrix; `--default-object-ownership ObjectWriter` for `ceph/s3-tests` so upstream legacy ACL tests run alongside explicit `BucketOwnerEnforced` tests):
+
+### Multi-Client Matrix (7 / 7 PASS, up from 1 / 7 on v0.4.0)
+
+| Client | Modes Verified | v0.4.0 | Full Stack |
+| --- | --- | --- | --- |
+| AWS CLI v2 | HTTP/HTTPS x path/vhost (default `aws-chunked`) | Fail | PASS |
+| boto3 1.40 | HTTP/HTTPS x path/vhost + multipart, SigV2/V4 presigned, versioning, tags, Object Lock, policy, CORS, SSE-S3/SSE-C | Partial | PASS |
+| AWS JS SDK v3 | HTTP/HTTPS x path/vhost (trailing slash, streamed upload, batch delete) | Fail | PASS |
+| AWS Go SDK v2 | HTTP/HTTPS x path/vhost (default `aws-chunked`) | Fail | PASS |
+| `minio-go` | HTTP/HTTPS x path/vhost (trailing slash, signed `aws-chunked`) | Fail | PASS |
+| `rclone` | HTTP/HTTPS (`mkdir`, `copyto`, `ls`, `cat`, `purge`) | PASS | PASS |
+| `restic` | HTTP/HTTPS (`init`, `backup`, `snapshots`, `restore`, `check`) | Fail | PASS |
+
+### `ceph/s3-tests` (`5b3987116eca0b4b8fa57d6b10f3db57bab196b6`, unfiltered 887 tests)
+
+Of the 652 tests AWS passes (excluding 235 marked `fails_on_aws`), FBS passes **459 / 652 (70.4%)**, up from **209 / 652 (32.1%)** on v0.4.0 (+250 passing tests). Excluding the 52 SSE-KMS tests that intentionally return `501 NotImplemented`, the pass rate is **459 / 600 (76.5%)**.
+
+| Area | v0.4.0 Pass | Full Stack Pass | Full Stack Fail/Err | Full Stack Skip |
+| --- | ---: | ---: | ---: | ---: |
+| Copy | 11 | 13 | 0 | 0 |
+| Object Lock / retention / legal hold | 6 | 45 | 1 | 0 |
+| Listing | 67 | 77 | 8 | 0 |
+| Conditional requests | 11 | 18 | 2 | 0 |
+| Browser POST uploads | 0 | 27 | 4 | 0 |
+| Other object read/write | 48 | 67 | 16 | 0 |
+| Versioning and delete markers | 0 | 29 | 7 | 1 |
+| Tagging | 1 | 7 | 2 | 0 |
+| Multipart | 21 | 26 | 8 | 0 |
+| Lifecycle | 2 | 13 | 5 | 1 |
+| ACLs and object ownership | 4 | 29 | 15 | 0 |
+| CORS | 0 | 7 | 5 | 0 |
+| Bucket policy and Public Access Block | 0 | 17 | 20 | 0 |
+| Encryption (SSE-C, SSE-S3, SSE-KMS) | 15 | 47 | 62 (52 SSE-KMS) | 0 |
+| Anonymous / presigned / auth | 5 | 15 | 25 | 0 |
+| Bucket create / delete / head | 18 | 18 | 5 | 0 |
+| Checksums | 0 | 3 | 3 | 0 |
+| Bucket logging | 0 | 1 | 3 | 0 |
+| **Total (AWS-passing subset)** | **209** | **459** | **191** | **2** |
+
+### Remaining Follow-Up Gaps (139 Non-KMS Failures)
+
+- Legacy SigV2 edge cases and `401` vs `403` auth error status expectations in `test_headers.py`.
+- Cross-tenant / multi-account IAM policy principal and `x-amz-expected-bucket-owner` header checks.
+- Lifecycle expiration headers (`x-amz-expiration`) on `HEAD` and background worker timing expectations.
+- `CopyPart` with SSE-C headers and remaining ACL grantee validation edge cases.

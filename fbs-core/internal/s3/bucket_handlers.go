@@ -279,7 +279,8 @@ func encodeListValue(value, encodingType string) string {
 	if encodingType != "url" {
 		return value
 	}
-	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
+	encoded := strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
+	return strings.ReplaceAll(encoded, "%2F", "/")
 }
 
 func chiBucketParam(r *http.Request) string {

@@ -2,242 +2,104 @@
 
 ## Overview
 
-fbs-core is a single-node, self-hosted S3-compatible storage server. Through v0.4.0 it
-implemented core data-plane operations plus storage tiering and left most control-plane
-and data-protection S3 APIs unimplemented. Starting after v0.4.0, FBS targets full
-self-hosted S3 compatibility across standard S3 clients and applications, tracked in
-[`plan/future-todo.md`](./future-todo.md).
+`fbs-core` is a single-node, self-hosted S3-compatible storage server backed by
+local disk (plus optional NAS and Glacier tiers) and embedded SQLite. The
+roadmap and per-layer breakdown live in [`plan/future-todo.md`](./future-todo.md).
 
 **Related docs**
 
 | Doc | Role |
-|-----|------|
-| [`plan/future-todo.md`](./future-todo.md) | Stacked roadmap toward 100% self-hosted S3 compatibility |
-| [`plan/access-control/access-control.md`](./access-control/access-control.md) | Authorization architecture (mini-IAM grants) |
-| [`compat/s3-tests/markers.md`](../fbs-core/compat/s3-tests/markers.md) | Why ceph/s3-tests markers are dropped or kept |
-| [`docs/s3-api.md`](../docs/s3-api.md) | Implemented S3 protocol surface |
+| --- | --- |
+| [`plan/future-todo.md`](./future-todo.md) | Stacked roadmap and measured compatibility results |
+| [`plan/access-control/access-control.md`](./access-control/access-control.md) | Resource grants architecture |
+| [`compat/s3-tests/markers.md`](../fbs-core/compat/s3-tests/markers.md) | Why `ceph/s3-tests` markers are dropped or kept |
+| [`compat/client-matrix/README.md`](../fbs-core/compat/client-matrix/README.md) | Multi-client S3 verification matrix |
+| [`docs/s3-api.md`](../docs/s3-api.md) | Implemented S3 protocol reference |
 
 Status labels used below:
 
 | Status | Meaning |
-|--------|---------|
-| **Implemented** | Present in the product today |
-| **Planned** | Scheduled in `plan/future-todo.md` |
-| **Out of scope** | AWS-only cloud service returning clean `501 NotImplemented` |
+| --- | --- |
+| **Implemented** | Shipped in `fbs-core` and tested in `go test` and compatibility suites |
+| **Out of scope** | AWS-only cloud service returning `501 NotImplemented` |
 
-## Implemented S3 Features
-
-| Feature | Test pass rate | Notes |
-|---|---|---|
-| ListBuckets | not tested | Covered by Go unit tests |
-| CreateBucket / HeadBucket / DeleteBucket | 78% (14/18) | `test_bucket_create_exists`, `test_bucket_get_location`, `test_bucket_recreate_not_overriding`, `test_bucket_create_special_key_names` fail |
-| GetBucketLocation | **0% (0/1)** | `test_bucket_get_location` fails — see above |
-| ListObjectsV1 / V2 | 81% (67/83) | Strong coverage. Failures in encoding, anonymous access, some prefix+delimiter edge cases |
-| PutObject / GetObject / HeadObject / DeleteObject | 46% (6/13) | CORS presigned puts fail. Cache-Control, Expires headers not forwarded. Bucket-gone edge case fails |
-| DeleteObjects (multi-delete) | tested within Put/Delete | Two tests pass (key limit, basic) |
-| CopyObject | 50% (2/4) | Conditional copy edge cases fail (`if-match`, `if-none-match`) |
-| Multipart upload | 56% (23/41) | Core flow works. Checksum-related uploads, object attributes, conditional puts, and `test_multipart_get_part` fail |
-| SigV4 header auth | not directly tested | Covered by Go unit tests |
-| SigV4 query-string auth | tested via presigned | |
-| Presigned URLs (public read) | not tested | Covered by Go unit tests |
-| ETags | tested within Put/Delete | `test_object_write_check_etag` passes |
-| Conditional requests (GET) | 45% (5/11) | GET if-match/if-modified-since works. PUT if-match/if-none-match all fail |
-| Object Attributes (`?attributes`) | **0% (0/2)** | `test_get_object_attributes` and `test_get_object_torrent` fail |
-| Checksum headers (SHA256, CRC32, etc.) | **0% (0/4)** | `test_object_checksum_crc64nvme`, `test_object_checksum_sha256`, `test_get_checksum_object_attributes`, `test_post_object_upload_checksum` fail |
-
-
-Today: authenticate with Bearer tokens or SigV4; authorize with admin role or
-bucket ownership. The access-control plan adds **mini-IAM grants** (fixed
-actions, per-bucket grants with optional key prefix, Management API control
-plane). That is intentional and **not** full AWS IAM.
+## Core Data Plane and Protocol Surface
 
 | Feature | Status | Notes |
-|---|---|---|
-| Admin / member roles + ownership | Implemented | Owner short-circuit on owned buckets |
+| --- | --- | --- |
+| ListBuckets (`max-buckets`, `continuation-token`, `prefix`) | Implemented | Admin sees all; members see owned plus granted buckets |
+| CreateBucket / HeadBucket / DeleteBucket / GetBucketLocation | Implemented | Trailing slash routes (`/{bucket}/`), Object Lock header, Ownership header |
+| ListObjects v1 / v2 (`delimiter`, `encoding-type=url`, `fetch-owner`) | Implemented | 77/85 (91%) passing in `ceph/s3-tests` |
+| PutObject / GetObject / HeadObject / DeleteObject / DeleteObjects | Implemented | Full HTTP metadata headers, six `response-*` overrides, `If-Match` conditional deletes |
+| CopyObject (`COPY`/`REPLACE` metadata and tags, versioned source) | Implemented | 13/13 (100%) passing in `ceph/s3-tests` |
+| Multipart upload (`Create`, `UploadPart`, `UploadPartCopy`, `ListParts`, `Complete`, `Abort`, `?partNumber=`) | Implemented | Idempotent complete retry, composite checksums, `GetObjectAttributes` `PartsCount` |
+| Streaming `aws-chunked` and flexible checksums (`CRC32`, `CRC32C`, `CRC64NVME`, `SHA1`, `SHA256`) | Implemented | Unsigned and signed chunked bodies with trailers; full-object checksums omitted on `Range` GET |
+| Presigned browser `POST /{bucket}` | Implemented | SigV4 and SigV2 policies, `${filename}`, size/condition checks (27/31 passing) |
+| Addressing (`path-style` and `virtual-hosted`) | Implemented | Opt-in via `--s3-domain` / `FBS_S3_DOMAIN`; unconfigured subdomains return `400 InvalidRequest` |
+| Auth protocols (Bearer, SigV4, SigV2, Anonymous) | Implemented | SigV2 toggleable via `--disable-sigv2`; anonymous allowed only via policy or ACL |
+
+## Access Control and CORS
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Admin / member roles + bucket ownership | Implemented | Owner short-circuit on owned buckets |
 | Mini-IAM resource grants (Management API) | Implemented | Fixed actions + optional key prefix |
-| ACLs (`?acl`) and Object Ownership Controls | Planned | Default `BucketOwnerEnforced` matching AWS; ACLs active when ownership allows |
-| Bucket policies (`?policy`) and Public Access Block | Planned | Evaluated alongside FBS grants with explicit Deny precedence |
-| AWS IAM users / groups / roles / identity policies | Out of scope | Principals live in local `users` table |
-| STS / AssumeRole / session tokens | Out of scope | Long-lived keys only |
-| Web identity / OIDC federation | Out of scope | |
-| Cross-account principals | Out of scope | Single deployment |
-| CORS configuration endpoints (`?cors`) | Planned | Per-bucket S3 CORS rules plus global fallback |
+| Bucket policies (`?policy`, `?policyStatus`) | Implemented | IAM JSON evaluator layered with grants; explicit `Deny` takes precedence |
+| Public Access Block (`?publicAccessBlock`) | Implemented | Enforces `BlockPublicAcls`, `IgnorePublicAcls`, `BlockPublicPolicy`, `RestrictPublicBuckets` |
+| Object Ownership Controls (`?ownershipControls`) and ACLs (`?acl`) | Implemented | Defaults to `BucketOwnerEnforced`; optional ACLs under `BucketOwnerPreferred` / `ObjectWriter` |
+| Per-bucket CORS (`?cors`) | Implemented | Evaluated alongside global `FBS_CORS_ALLOWED_ORIGINS` |
+| AWS IAM users / groups / roles / STS / OIDC / cross-account | Out of scope | Local `users` table and long-lived keys |
 
-## Data management & storage features
+## Data Protection, Encryption, and Bucket Services
 
 | Feature | Status | Notes |
-|---|---|---|
-| Versioning (`?versions`, `?versioning`) | Planned | Version IDs, delete markers, real `ListObjectVersions` |
-| Object and bucket tags (`?tagging`) | Planned | Metadata tags and lifecycle filters |
-| Lifecycle policies (`?lifecycle`) | Implemented (partial) / Planned | Online `STANDARD_IA` and `GLACIER` transitions exist; full expiration, noncurrent, and multipart abort rules planned |
-| S3 Object Lock (WORM) | Planned | Governance and Compliance retention plus legal hold |
-| Encryption (SSE-S3, SSE-C) | Planned | Chunked AES-256-GCM supporting `Range` reads |
-| Encryption (SSE-KMS) | Out of scope | Clean AWS error unless a local KMS provider is added |
-| Storage classes / tiering | Implemented | Local disk, verified NAS (`STANDARD_IA`), and `GLACIER` restore |
-| S3 Select (SQL over objects) | Out of scope | Closed to new AWS customers in 2024 |
-| S3 Inventory / Analytics / Metrics / Metadata Tables | Out of scope | AWS-only control-plane services |
-| AppendObject | Out of scope | S3 Express One Zone only |
+| --- | --- | --- |
+| Versioning (`?versioning`, `?versions`, delete markers) | Implemented | 29/37 (78%) passing in `ceph/s3-tests` |
+| Object and bucket tagging (`?tagging`, `x-amz-tagging`) | Implemented | 7/9 (78%) passing in `ceph/s3-tests` |
+| Lifecycle policies (`?lifecycle`) | Implemented | Multi-rule transitions, expiration, noncurrent rules, multipart abort, tag/size filters (13/19 passing) |
+| S3 Object Lock (WORM retention and legal hold) | Implemented | `GOVERNANCE` (with bypass), `COMPLIANCE`, legal hold (45/46 = 98% passing) |
+| Encryption (SSE-S3 `AES256`, SSE-C) | Implemented | 64 KiB chunked AES-256-GCM supporting `Range` reads; raw SSE-C keys never persisted |
+| Encryption (SSE-KMS / DSSE-KMS) | Out of scope | Returns `501 NotImplemented` |
+| Event notifications (`?notification`) | Implemented | Asynchronous HTTP(S) webhook delivery with prefix/suffix filters |
+| Static website hosting (`?website`, `--s3-website-domain`) | Implemented | Index/error docs, `RedirectAllRequestsTo`, `RoutingRules` |
+| Server access logging (`?logging`) | Implemented | Buffers and flushes access log objects to target bucket |
+| Cross-bucket replication (`?replication`) | Implemented | Asynchronous version replication across versioned buckets on the same instance |
+| S3 Select, AppendObject, Inventory, Analytics, Metrics, Metadata Tables, Transfer Acceleration, Requester Pays, BitTorrent, S3 Control | Out of scope | Returns `501 NotImplemented` |
 
-## Other AWS surfaces
+## Latest Measured Results (2027-01-02)
 
-| Category | Feature | Status |
-|---|---|---|
-| Replication | Bucket replication (`?replication`) | Planned (single-node cross-bucket and remote S3 target) |
-| Notifications | Event notifications (`?notification`) | Planned (webhooks) |
-| Website hosting | Static website config (`?website`) | Planned |
-| Logging | Server access logging (`?logging`) | Planned |
-| Auth protocol | Signature Version 2 | Planned (configurable toggle) |
-| Addressing | Virtual-hosted style | Planned (`--s3-domain` / `FBS_S3_DOMAIN`) |
-| Uploads | `aws-chunked` and presigned POST | Planned |
-| Advanced | Transfer Acceleration, multi-region APs, Outposts | Out of scope |
-| Advanced | S3 Object Lambda | Out of scope |
-| Advanced | S3 Access Points / S3 Control | Out of scope |
-| Advanced | Requester Pays / BitTorrent | Out of scope |
+### Multi-Client Matrix (`compat/client-matrix/run.sh`)
 
-## Key Architectural Differences
+All 7 tested third-party S3 clients pass with default settings against the
+compiled server over HTTP and HTTPS, path-style and virtual-hosted addressing
+(`--s3-domain s3.localhost`):
 
-### Storage Model
+- **AWS CLI v2**: PASS (HTTP/HTTPS x path/vhost, default `aws-chunked`)
+- **boto3 1.40**: PASS (HTTP/HTTPS x path/vhost + multipart, SigV2/V4 presigned, versioning, tagging, Object Lock, policy, CORS, SSE-S3/SSE-C)
+- **AWS JS SDK v3**: PASS (HTTP/HTTPS x path/vhost, trailing slash, streamed upload, batch delete)
+- **AWS Go SDK v2**: PASS (HTTP/HTTPS x path/vhost, default `aws-chunked`)
+- **minio-go**: PASS (HTTP/HTTPS x path/vhost, trailing slash, signed `aws-chunked`)
+- **rclone**: PASS (HTTP/HTTPS)
+- **restic**: PASS (HTTP/HTTPS)
 
-**AWS S3** is a globally distributed, multi-region object store that
-replicates data across multiple availability zones with 11 9s of durability.
-Objects are addressed by URL, stored in a flat namespace per bucket, and
-backed by a custom distributed filesystem.
+### `ceph/s3-tests` (`5b3987116eca0b4b8fa57d6b10f3db57bab196b6`, unfiltered 887 tests)
 
-**fbs-core** stores every object as an ordinary file on a single machine's
-disk under a configurable `--data-dir`. Object keys are hashed to UUID-based
-paths to avoid path-length issues and races during overwrite. There is no
-replication — everything lives on one disk.
+Run against `fbs-core` with `--default-object-ownership ObjectWriter` so
+upstream legacy ACL tests execute alongside explicit `BucketOwnerEnforced`
+tests. Full checklist:
+[`compat/s3-tests/results/checklist.md`](../fbs-core/compat/s3-tests/results/checklist.md)
+and [`compat/s3-tests/results/checklist.html`](../fbs-core/compat/s3-tests/results/checklist.html).
 
-### Consistency
+| Metric | v0.4.0 (`5beef36`) | Full Stack (`s3/compat-verification`) |
+| --- | ---: | ---: |
+| Total passed (all 887 collected) | 246 | 515 |
+| Passed in AWS-passing subset (652 tests) | 209 (32.1%) | 459 (70.4%) |
+| Passed in non-KMS AWS-passing subset (600 tests) | 209 (34.8%) | 459 (76.5%) |
+| Multi-client matrix (default settings) | 1 / 7 | 7 / 7 |
 
-**AWS S3** has provided strong read-after-write consistency for all object
-operations (PUT, POST, DELETE, overwrite, GET, HEAD, LIST, multipart)
-since December 2020 in all commercial regions. Bucket-configuration
-changes (e.g., enabling versioning, modifying bucket policies) remain
-eventually consistent.
+## Key Architectural Differences From AWS S3
 
-**fbs-core** is **strongly consistent** for all operations — SQLite is the
-source of truth, and the write path uses an atomic rename + metadata upsert
-pattern. Reads see committed data immediately.
-
-### Auth & Access Control
-
-**AWS S3** uses IAM policies attached to users, groups, roles, and
-resource-based bucket policies. Access is governed by statements with
-`Effect`, `Action`, `Resource`, and `Condition` blocks. STS provides
-temporary credentials via AssumeRole, web identity, or SAML federation.
-
-**fbs-core today** uses a two-tier role system (`admin` / `member`) with a
-bucket ownership check:
-
-| Role | Management API | S3 buckets |
-|---|---|---|
-| admin | Full access | All buckets |
-| member | No access | Owned buckets only |
-
-**fbs-core direction** (access-control plan): same identity model, plus
-**resource grants** so non-owners can get least-privilege data-plane access
-without becoming admins. Grants are positive allows only; there is no second
-AWS-style policy document evaluator.
-
-Bearer tokens (`fbsa_...`) are an fbs-core extension — AWS S3 only
-supports SigV4 (plus STS session tokens).
-
-### Encryption
-
-AWS S3 provides server-side encryption options (SSE-S3, SSE-KMS, SSE-C)
-and client-side encryption. fbs-core stores bytes as-is on disk — whatever
-the filesystem provides is what you get.
-
-### Operational Model
-
-| | AWS S3 | fbs-core |
-|---|---|---|
-| Dependencies | DynamoDB, KMS, load balancers, edge locations | A single Go binary + SQLite + a data directory |
-| Scaling | Multi-region, auto-scaling | Single node |
-| Regions | Global region/az model | Single config string |
-| Billing | Per-request, per-byte-metered | Out of scope — self-hosted |
-| Durability | 11 nines | Filesystem-dependent |
-| Metadata | Internal distributed KV store | SQLite with optional in-memory LRU cache |
-
-## Design Intent
-
-fbs-core is not trying to be a full S3 replacement. The scope is focused on
-S3 data-plane operations (bucket and object CRUD, multipart, listing, copy)
-with a lightweight management API and a deliberately small authorization
-model (roles, ownership, then grants).
-
-AWS control-plane features — IAM policy language, STS, bucket policy
-documents, multi-account — are permanent non-goals. Some data-management
-features (versioning, lifecycle, object lock, optional SSE) may be added
-later; until then they remain compatibility gaps, not promises.
-
-## Compatibility testing
-
-Use `compat/s3-tests/` for AWS-like gap discovery. The default `--core`
-filter drops only tests explicitly marked as permanent non-goals or large
-deferred clusters in the markers file; unmarked upstream tests still run
-and may produce failures. `--core` is not a complete exclusion or a
-guaranteed-green compatibility gate — see
-[`compat/s3-tests/markers.md`](../compat/s3-tests/markers.md).
-
-Claimed behavior is enforced by `go test ./...`, not by s3-tests CI gates.
-
-### Latest test results
-
-#### v0.4.0 unfiltered run (2026-12-30, commit `5beef36`)
-
-Run against ceph/s3-tests commit `5b39871` (887 tests collected; 235 marked `fails_on_aws`).
-Of the 652 tests AWS passes, FBS v0.4.0 passes **209 (32%)** and fails **441** (2 skipped).
-See [`plan/future-todo.md`](./future-todo.md) for the breakdown and work order.
-
-#### Historical `--core` run (2026-07-17, commit `00e7f20`)
-
-Run with `bash compat/s3-tests/run.sh --core` on commit `00e7f20`
-(staging/multipart merged into main). 441 tests selected, 446 deselected
-by markers. Full checklist: [`compat/s3-tests/results/checklist.md`](../compat/s3-tests/results/checklist.md)
-and [`compat/s3-tests/results/checklist.html`](../compat/s3-tests/results/checklist.html).
-
-| Feature area | Pass | Fail | Rate |
-|---|---:|---:|---:|
-| Bucket Ops | 14 | 4 | 78% |
-| Conditional Requests | 5 | 6 | 45% |
-| Object Attributes / Torrent | 0 | 2 | 0% |
-| Put / Delete Object | 6 | 7 | 46% |
-| Get / Head / Range | 6 | 9 | 40% |
-| List Objects | 67 | 16 | 81% |
-| Multipart Upload | 23 | 18 | 56% |
-| Copy Object | 2 | 2 | 50% |
-| Checksums | 0 | 4 | 0% |
-| Headers / Auth edge cases | 17 | 10 | 63% |
-| ACL / Public Access | 4 | 37 | 10% |
-| Bucket Policy | 0 | 7 | 0% |
-| Versioning | 0 | 32 | 0% |
-| Object Lock / WORM | 6 | 31 | 16% |
-| Utils / Misc | 1 | 0 | 100% |
-| Other / Uncategorized | 36 | 69 | 34% |
-| **Total** | **187** | **254** | **42%** |
-
-Expected failures come from deferred features (versioning, object lock), permanent non-goals
-(ACL, bucket policy, IAM), and known gaps (conditional PUTs, object attributes, checksum header
-end-to-end, some bucket-edge cases, CORS presigned URLs).
-Uncategorized failures are split between unmarked upstream tests in deferred feature areas
-and genuine edge cases not yet handled.
-
-## When to Pick fbs-core Over AWS S3
-
-- Local development / testing where you want real S3 API semantics without
-  cloud dependencies
-- Small-scale internal storage (single team, single machine)
-- Air-gapped or offline environments
-- Learning or experimenting with S3 API patterns
-- CI pipelines where spinning up MinIO is overkill
-
-## When AWS S3 Is the Right Choice
-
-- Production workloads needing durability, replication, and scale
-- Multi-region or multi-tenant scenarios
-- Compliance requirements that need AWS-native encryption, object lock, and
-  audit logging
-- Any need for full IAM policy language, STS, or the advanced features listed
-  as permanent non-goal / out of scope above
+- **Single-node storage:** objects are stored on local disk (with optional NAS and Glacier tiers) indexed by embedded SQLite in WAL mode (`synchronous=NORMAL`). Cross-bucket replication runs on the same node; host durability relies on disk and backups.
+- **Strong consistency:** SQLite transactions commit metadata atomically alongside durable file writes.
+- **Auth model:** local Bearer tokens, SigV4, SigV2, resource grants, bucket policies, and optional ACLs without AWS IAM accounts or STS.
+- **Local SSE master key:** SSE-S3 wraps per-object data encryption keys with `--encryption-key` / `FBS_ENCRYPTION_KEY` (or an auto-generated key file in `{data-dir}/.fbs-sse-master.key`) instead of AWS KMS.

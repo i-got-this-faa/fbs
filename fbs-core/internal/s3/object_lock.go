@@ -177,13 +177,13 @@ func (h *ObjectHandlers) PutObjectLockConfiguration(w http.ResponseWriter, r *ht
 		}
 		if hasDays {
 			if *dr.Days <= 0 {
-				WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, "Default retention period must be a positive integer value")
+				WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRetentionPeriod, "Default retention period must be a positive integer value")
 				return
 			}
 			defaultDays = *dr.Days
 		} else {
 			if *dr.Years <= 0 {
-				WriteS3Error(w, r, http.StatusBadRequest, codeInvalidArgument, "Default retention period must be a positive integer value")
+				WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRetentionPeriod, "Default retention period must be a positive integer value")
 				return
 			}
 			defaultYears = *dr.Years

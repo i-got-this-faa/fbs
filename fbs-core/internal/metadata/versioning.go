@@ -177,8 +177,9 @@ func insertObjectVersion(ctx context.Context, db execer, obj *Object) error {
 }
 
 // snapshotLegacyObject ensures an existing pre-versioning row in objects is
-// recorded in object_versions before a new version supersedes it.
-func snapshotLegacyObject(ctx context.Context, tx *immediateTransaction, bucketName, key string) error {
+// recorded in object_versions before a new version supersedes it or a targeted
+// version delete inspects it.
+func snapshotLegacyObject(ctx context.Context, tx *immediateTransaction, bucketName, key string, isLatest bool) error {
 	obj, err := scanObject(tx.QueryRowContext(ctx, `SELECT `+objectSelectColumns+` FROM objects WHERE bucket_name = ? AND key = ?`, bucketName, key))
 	if errors.Is(err, ErrObjectNotFound) {
 		return nil
@@ -193,7 +194,7 @@ func snapshotLegacyObject(ctx context.Context, tx *immediateTransaction, bucketN
 	if exists > 0 {
 		return nil
 	}
-	obj.IsLatest = false
+	obj.IsLatest = isLatest
 	obj.IsDeleteMarker = false
 	return insertObjectVersion(ctx, tx, obj)
 }
@@ -230,7 +231,7 @@ func (r *VersionRepository) PutVersion(ctx context.Context, bucket *Bucket, obj 
 		return existing.storagePath, nil
 	}
 
-	if err := snapshotLegacyObject(ctx, tx, obj.BucketName, obj.Key); err != nil {
+	if err := snapshotLegacyObject(ctx, tx, obj.BucketName, obj.Key, false); err != nil {
 		return "", err
 	}
 
@@ -342,14 +343,14 @@ func (r *VersionRepository) DeleteObjectVersioned(ctx context.Context, bucket *B
 	}
 	defer tx.close()
 
-	// Case 1: unversioned bucket without versionId -> plain delete.
-	if bucket.VersioningStatus == "" && versionID == "" {
+	// Case 1: unversioned bucket without versionId (or explicit "null") -> plain delete.
+	if bucket.VersioningStatus == "" && (versionID == "" || versionID == "null") {
 		obj, err := scanObject(tx.QueryRowContext(ctx, `SELECT `+objectSelectColumns+` FROM objects WHERE bucket_name = ? AND key = ?`, bucket.Name, key))
 		if errors.Is(err, ErrObjectNotFound) {
 			if ifMatch != "" {
 				return VersionDeleteResult{}, ErrObjectNotFound
 			}
-			return VersionDeleteResult{Existed: false}, nil
+			return VersionDeleteResult{Existed: false, VersionID: versionID}, nil
 		}
 		if err != nil {
 			return VersionDeleteResult{}, err
@@ -370,6 +371,7 @@ func (r *VersionRepository) DeleteObjectVersioned(ctx context.Context, bucket *B
 		}
 		return VersionDeleteResult{
 			Existed:             true,
+			VersionID:           versionID,
 			StoragePathToDelete: obj.StoragePath,
 			DeletedObject:       obj,
 		}, nil
@@ -386,7 +388,7 @@ func (r *VersionRepository) DeleteObjectVersioned(ctx context.Context, bucket *B
 				return VersionDeleteResult{}, err
 			}
 		}
-		if err := snapshotLegacyObject(ctx, tx, bucket.Name, key); err != nil {
+		if err := snapshotLegacyObject(ctx, tx, bucket.Name, key, false); err != nil {
 			return VersionDeleteResult{}, err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE object_versions SET is_latest = 0 WHERE bucket_name = ? AND key = ? AND is_latest = 1`, bucket.Name, key); err != nil {
@@ -429,7 +431,7 @@ func (r *VersionRepository) DeleteObjectVersioned(ctx context.Context, bucket *B
 	}
 
 	// Case 3: permanent delete of a specific versionId.
-	if err := snapshotLegacyObject(ctx, tx, bucket.Name, key); err != nil {
+	if err := snapshotLegacyObject(ctx, tx, bucket.Name, key, true); err != nil {
 		return VersionDeleteResult{}, err
 	}
 	target, err := scanObjectVersion(tx.QueryRowContext(ctx,

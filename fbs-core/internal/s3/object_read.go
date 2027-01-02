@@ -232,8 +232,63 @@ func (h *ObjectHandlers) serveObjectWithKeyAndOverrides(w http.ResponseWriter, r
 		return
 	}
 
+	if writeReadPreconditionError(w, r, obj) {
+		return
+	}
+
 	setObjectHeadersWithOverrides(w, r, obj, defaultCacheControl, overrides)
 	http.ServeContent(w, r, obj.Key, obj.UpdatedAt.UTC(), file)
+}
+
+func writeReadPreconditionError(w http.ResponseWriter, r *http.Request, obj *metadata.Object) bool {
+	if r == nil || obj == nil {
+		return false
+	}
+	etag := unquoteETag(obj.ETag)
+	modTime := obj.UpdatedAt.UTC().Truncate(time.Second)
+
+	if im := strings.TrimSpace(r.Header.Get("If-Match")); im != "" {
+		if !etagHeaderMatches(im, etag) {
+			WriteS3Error(w, r, http.StatusPreconditionFailed, codePreconditionFailed, messagePreconditionFailed)
+			return true
+		}
+	} else if ius := strings.TrimSpace(r.Header.Get("If-Unmodified-Since")); ius != "" {
+		if t, err := http.ParseTime(ius); err == nil && modTime.After(t.UTC()) {
+			WriteS3Error(w, r, http.StatusPreconditionFailed, codePreconditionFailed, messagePreconditionFailed)
+			return true
+		}
+	}
+
+	if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm != "" {
+		if etagHeaderMatches(inm, etag) {
+			w.Header().Set("ETag", quoteETag(obj.ETag))
+			w.Header().Set("Last-Modified", obj.UpdatedAt.UTC().Format(http.TimeFormat))
+			w.WriteHeader(http.StatusNotModified)
+			return true
+		}
+	} else if ims := strings.TrimSpace(r.Header.Get("If-Modified-Since")); ims != "" {
+		if t, err := http.ParseTime(ims); err == nil && !modTime.After(t.UTC()) {
+			w.Header().Set("ETag", quoteETag(obj.ETag))
+			w.Header().Set("Last-Modified", obj.UpdatedAt.UTC().Format(http.TimeFormat))
+			w.WriteHeader(http.StatusNotModified)
+			return true
+		}
+	}
+	return false
+}
+
+func etagHeaderMatches(header, targetETag string) bool {
+	for token := range strings.SplitSeq(header, ",") {
+		t := strings.TrimSpace(token)
+		if t == "*" {
+			return true
+		}
+		t = strings.TrimPrefix(t, "W/")
+		if unquoteETag(t) == targetETag {
+			return true
+		}
+	}
+	return false
 }
 
 func isRangeSatisfiableForS3(rangeHeader string, size int64) bool {
@@ -361,7 +416,12 @@ func setObjectHeadersWithOverrides(w http.ResponseWriter, r *http.Request, obj *
 		w.Header().Set("x-amz-mp-parts-count", strconv.Itoa(obj.PartsCount))
 	}
 
-	if r != nil && strings.EqualFold(strings.TrimSpace(r.Header.Get("x-amz-checksum-mode")), "ENABLED") {
+	// Full-object checksum headers apply to full-object GET/HEAD only, never
+	// partial byte-range GET responses (AWS S3 omits them on 206 Partial Content
+	// so SDK flexible checksum validators do not hash the slice against the
+	// whole-object digest).
+	if r != nil && strings.EqualFold(strings.TrimSpace(r.Header.Get("x-amz-checksum-mode")), "ENABLED") &&
+		(r.Method == http.MethodHead || strings.TrimSpace(r.Header.Get("Range")) == "") {
 		hasChecksum := false
 		if obj.ChecksumCRC32 != "" {
 			w.Header().Set("x-amz-checksum-crc32", obj.ChecksumCRC32)

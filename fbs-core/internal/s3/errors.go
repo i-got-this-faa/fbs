@@ -24,6 +24,7 @@ const (
 	codeInvalidPolicyDocument             = "InvalidPolicyDocument"
 	codeInvalidRange                      = "InvalidRange"
 	codeInvalidRequest                    = "InvalidRequest"
+	codeInvalidRetentionPeriod            = "InvalidRetentionPeriod"
 	codeInvalidStorageClass               = "InvalidStorageClass"
 	codeInvalidTag                        = "InvalidTag"
 	codeInvalidTargetBucketForLogging     = "InvalidTargetBucketForLogging"
