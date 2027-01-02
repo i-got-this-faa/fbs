@@ -41,7 +41,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("initialize storage engine: %w", err)
 	}
-	if err := reconcileStorage(context.Background(), store, db); err != nil {
+	if err := reconcileStorage(context.Background(), store, db, cfg.AllowOrphanQuarantine, logger); err != nil {
 		return err
 	}
 	if cfg.DevMode {

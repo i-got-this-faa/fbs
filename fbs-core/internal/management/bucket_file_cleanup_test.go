@@ -149,14 +149,14 @@ func TestManagementDeleteBucketCleansFilesAfterCommit(t *testing.T) {
 				if env.logs.Len() == 0 {
 					t.Error("file cleanup failure was not logged")
 				}
-				if err := env.storage.Reconcile(context.Background(), func(bucket string) ([]string, error) {
+				if _, err := env.storage.Reconcile(context.Background(), func(bucket string) ([]string, error) {
 					remaining, _, err := objects.List(context.Background(), bucket, "", "", 100)
 					var known []string
 					for _, obj := range remaining {
 						known = append(known, obj.StoragePath)
 					}
 					return known, err
-				}); err != nil {
+				}, storage.ReconcileOptions{}); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := os.Stat(paths[0]); !errors.Is(err, os.ErrNotExist) {

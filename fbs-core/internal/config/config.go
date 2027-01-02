@@ -45,6 +45,7 @@ type Config struct {
 	DBPath                   string
 	DataDir                  string
 	DevMode                  bool
+	AllowOrphanQuarantine    bool
 	PublicBaseURL            string
 	MetadataCacheSizeBytes   int64
 	S3CacheControl           string
@@ -147,6 +148,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	devModeFlag := flagSet.Bool("dev", devMode, "Development mode (bypasses authentication)")
+	allowOrphanQuarantine, err := boolFromEnvStrict("FBS_ALLOW_ORPHAN_QUARANTINE", defaults.AllowOrphanQuarantine)
+	if err != nil {
+		return Config{}, err
+	}
+	allowOrphanQuarantineFlag := flagSet.Bool("allow-orphan-quarantine", allowOrphanQuarantine, "Allow startup reconciliation to quarantine a large share of orphaned backing files")
 	publicBaseURL := flagSet.String("public-base-url", envOrDefault("FBS_PUBLIC_BASE_URL", defaults.PublicBaseURL), "Public base URL for ingress deployments")
 	metadataCacheSizeFlag := flagSet.String("metadata-cache-size", strconv.FormatInt(metadataCacheSize, 10), "Metadata cache byte budget")
 	s3CacheControl := flagSet.String("s3-cache-control", envRawOrDefault("FBS_S3_CACHE_CONTROL", defaults.S3CacheControl), "Cache-Control for authenticated S3 object reads")
@@ -182,6 +188,7 @@ func Load() (Config, error) {
 		DBPath:                   strings.TrimSpace(*dbPath),
 		DataDir:                  strings.TrimSpace(*dataDir),
 		DevMode:                  *devModeFlag,
+		AllowOrphanQuarantine:    *allowOrphanQuarantineFlag,
 		PublicBaseURL:            strings.TrimSpace(*publicBaseURL),
 		MetadataCacheSizeBytes:   parsedMetadataCacheSize,
 		S3CacheControl:           strings.TrimSpace(*s3CacheControl),

@@ -25,6 +25,9 @@ type copySource struct {
 }
 
 func (h *ObjectHandlers) CopyObject(w http.ResponseWriter, r *http.Request) {
+	if h.rejectUnsupportedWriteHeaders(w, r) {
+		return
+	}
 	destinationBucket, destinationKey := objectRouteParams(r)
 	if destinationKey == "" {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)

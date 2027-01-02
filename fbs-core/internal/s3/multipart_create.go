@@ -12,6 +12,9 @@ import (
 
 // CreateMultipartUpload handles POST /{bucket}/{key}?uploads.
 func (h *ObjectHandlers) CreateMultipartUpload(w http.ResponseWriter, r *http.Request) {
+	if h.rejectUnsupportedWriteHeaders(w, r) {
+		return
+	}
 	bucketName, key := objectRouteParams(r)
 	if key == "" {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)

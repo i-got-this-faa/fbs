@@ -98,7 +98,7 @@ func TestMountedTargetRoundTrip(t *testing.T) {
 	if e != nil || string(b) != "payload" {
 		t.Fatalf("restart read %q, %v", b, e)
 	}
-	if e := d.Reconcile(c, func(string) ([]string, error) { return []string{p}, nil }); e != nil {
+	if _, e := d.Reconcile(c, func(string) ([]string, error) { return []string{p}, nil }, ReconcileOptions{}); e != nil {
 		t.Fatal(e)
 	}
 	f, e = d.Read(c, p)

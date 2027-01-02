@@ -26,7 +26,8 @@ type deleteObjectsRequest struct {
 }
 
 type deleteObjectRequest struct {
-	Key string `xml:"Key"`
+	Key  string `xml:"Key"`
+	ETag string `xml:"ETag,omitempty"`
 }
 
 type deleteObjectsResult struct {
@@ -47,6 +48,9 @@ type deleteObjectError struct {
 }
 
 func (h *ObjectHandlers) DeleteObjects(w http.ResponseWriter, r *http.Request) {
+	if h.rejectUnsupportedDeleteHeaders(w, r) {
+		return
+	}
 	bucketName := chiBucketParam(r)
 	bucket, ok := h.loadBucket(w, r, bucketName)
 	if !ok {
@@ -107,7 +111,32 @@ func (h *ObjectHandlers) DeleteObjects(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		obj, existed, err := h.deleteObject(r, bucketName, key)
+		var (
+			obj     *metadata.Object
+			existed bool
+			err     error
+		)
+		if ifMatch := strings.TrimSpace(requestedObject.ETag); ifMatch != "" {
+			obj, existed, err = h.deleteObjectConditional(r, bucketName, key, ifMatch)
+			if errors.Is(err, metadata.ErrPreconditionFailed) {
+				result.Errors = append(result.Errors, deleteObjectError{
+					Key:     key,
+					Code:    codePreconditionFailed,
+					Message: messagePreconditionFailed,
+				})
+				continue
+			}
+			if errors.Is(err, metadata.ErrObjectNotFound) {
+				result.Errors = append(result.Errors, deleteObjectError{
+					Key:     key,
+					Code:    codeNoSuchKey,
+					Message: messageNoSuchKey,
+				})
+				continue
+			}
+		} else {
+			obj, existed, err = h.deleteObject(r, bucketName, key)
+		}
 		if err != nil {
 			h.logError("delete object in batch", err, bucketName, key, "")
 			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)

@@ -130,11 +130,11 @@ func newAuthChain(devMode bool, users metadata.UserRepository, sigv4Users metada
 	return &auth.ChainAuthenticator{Authenticators: authenticators}
 }
 
-// reconcileStorage removes backing files and multipart part directories that
-// no metadata row references, which a crash between write and commit can leave.
-func reconcileStorage(ctx context.Context, store storage.DiskEngine, db *sql.DB) error {
+// reconcileStorage quarantines backing files and removes multipart part
+// directories that no metadata row references.
+func reconcileStorage(ctx context.Context, store storage.DiskEngine, db *sql.DB, allowMassQuarantine bool, logger *slog.Logger) error {
 	objects := metadata.NewObjectRepository(db)
-	err := store.Reconcile(ctx, func(bucketName string) ([]string, error) {
+	report, err := store.Reconcile(ctx, func(bucketName string) ([]string, error) {
 		bucketObjects, err := objectops.ListAllObjects(ctx, objects, bucketName)
 		if err != nil {
 			return nil, err
@@ -146,9 +146,12 @@ func reconcileStorage(ctx context.Context, store storage.DiskEngine, db *sql.DB)
 			}
 		}
 		return paths, nil
-	})
+	}, storage.ReconcileOptions{AllowMassQuarantine: allowMassQuarantine})
 	if err != nil {
 		return fmt.Errorf("reconcile storage engine: %w", err)
+	}
+	if report.Quarantined > 0 && logger != nil {
+		logger.Warn("quarantined orphaned backing files during startup reconciliation", "count", report.Quarantined, "quarantine_dir", report.QuarantineDir)
 	}
 
 	uploads := metadata.NewMultipartUploadRepository(db)

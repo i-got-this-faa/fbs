@@ -107,6 +107,9 @@ func (h *ObjectHandlers) acquireUploadLock(uploadID string) func() {
 }
 
 func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
+	if h.rejectUnsupportedWriteHeaders(w, r) {
+		return
+	}
 	bucketName, key := objectRouteParams(r)
 	if key == "" {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
@@ -191,6 +194,9 @@ func (h *ObjectHandlers) PutObject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ObjectHandlers) GetObject(w http.ResponseWriter, r *http.Request) {
+	if h.rejectUnsupportedReadHeaders(w, r) {
+		return
+	}
 	bucketName, key := objectRouteParams(r)
 	obj, ok := h.loadObjectForRead(w, r, bucketName, key)
 	if !ok {
@@ -209,6 +215,9 @@ func (h *ObjectHandlers) GetObject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ObjectHandlers) HeadObject(w http.ResponseWriter, r *http.Request) {
+	if h.rejectUnsupportedReadHeaders(w, r) {
+		return
+	}
 	bucketName, key := objectRouteParams(r)
 	obj, ok := h.loadObjectForRead(w, r, bucketName, key)
 	if !ok {
@@ -326,6 +335,9 @@ func (h *ObjectHandlers) GetObjectAttributes(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *ObjectHandlers) DeleteObject(w http.ResponseWriter, r *http.Request) {
+	if h.rejectUnsupportedDeleteHeaders(w, r) {
+		return
+	}
 	bucketName, key := objectRouteParams(r)
 	if key == "" {
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
@@ -335,7 +347,25 @@ func (h *ObjectHandlers) DeleteObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	obj, existed, err := h.deleteObject(r, bucketName, key)
+	ifMatch := strings.TrimSpace(r.Header.Get("If-Match"))
+	var (
+		obj     *metadata.Object
+		existed bool
+		err     error
+	)
+	if ifMatch != "" {
+		obj, existed, err = h.deleteObjectConditional(r, bucketName, key, ifMatch)
+		if errors.Is(err, metadata.ErrPreconditionFailed) {
+			WriteS3Error(w, r, http.StatusPreconditionFailed, codePreconditionFailed, messagePreconditionFailed)
+			return
+		}
+		if errors.Is(err, metadata.ErrObjectNotFound) {
+			WriteS3Error(w, r, http.StatusNotFound, codeNoSuchKey, messageNoSuchKey)
+			return
+		}
+	} else {
+		obj, existed, err = h.deleteObject(r, bucketName, key)
+	}
 	if err != nil {
 		h.logError("delete object", err, bucketName, key, "")
 		WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)

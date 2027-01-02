@@ -68,6 +68,7 @@ type ObjectRepository interface {
 	// and a populated Object.
 	ListDelimited(ctx context.Context, bucketName, prefix, startAfter, delimiter string, maxKeys int) ([]DelimitedListEntry, error)
 	Delete(ctx context.Context, bucketName, key string) error
+	DeleteConditional(ctx context.Context, bucketName, key, ifMatch string) (*Object, error)
 	DeleteAllInBucket(ctx context.Context, bucketName string) error
 }
 

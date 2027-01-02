@@ -9,7 +9,7 @@ func RegisterBucketRoutes(r chi.Router, h *ObjectHandlers) {
 	r.Post("/{bucket}", h.DispatchBucketPost)
 	r.Put("/{bucket}", h.DispatchBucketPut)
 	r.Get("/{bucket}", h.DispatchBucketGet)
-	r.Head("/{bucket}", h.HeadBucket)
+	r.Head("/{bucket}", h.DispatchBucketHead)
 	r.Delete("/{bucket}", h.DispatchBucketDelete)
 }
 
@@ -20,7 +20,7 @@ func RegisterObjectRoutes(r chi.Router, h *ObjectHandlers) {
 
 func RegisterObjectReadRoutes(r chi.Router, h *ObjectHandlers) {
 	r.Get("/{bucket}/*", h.DispatchObjectGet)
-	r.Head("/{bucket}/*", h.HeadObject)
+	r.Head("/{bucket}/*", h.DispatchObjectHead)
 }
 
 func RegisterObjectMutationRoutes(r chi.Router, h *ObjectHandlers) {

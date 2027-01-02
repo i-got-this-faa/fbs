@@ -61,13 +61,13 @@ These AWS-specific cloud services return clean `501 NotImplemented` errors:
 
 ### Layer 2: Stop Wrong Answers (`s3/stop-wrong-answers`, target v0.4.1)
 
-- [ ] Strict subresource allowlist in `fbs-core/internal/s3/dispatch.go`; return `501 NotImplemented` for every unsupported bucket and object subresource.
-- [ ] Reject unsupported write headers (`x-amz-server-side-encryption*`, non-private `x-amz-acl`, `x-amz-tagging`, `x-amz-object-lock-*`) with clean S3 errors until later layers implement them.
-- [ ] Enforce `If-Match` conditional deletes on `DeleteObject`.
-- [ ] Prevent misrouted virtual-hosted requests from hitting the wrong bucket.
-- [ ] Fix delimited listing pagination (`NextMarker` / `NextContinuationToken`) in `ListObjectsV1` and `ListObjectsV2`.
-- [ ] Quarantine orphaned backing files on startup reconciliation instead of silently deleting them, log quarantine counts, and abort startup if orphan ratio exceeds safety threshold unless overridden.
-- [ ] Update docs (`s3-api.md`, `operations.md`, `storage-and-metadata.md`, `configuration.md`, `surface-ledger.md`).
+- [x] Strict subresource allowlist in `fbs-core/internal/s3/dispatch.go`; return `501 NotImplemented` for every unsupported bucket and object subresource.
+- [x] Reject unsupported write headers (`x-amz-server-side-encryption*`, non-private `x-amz-acl`, `x-amz-tagging`, `x-amz-object-lock-*`) with clean S3 errors until later layers implement them.
+- [x] Enforce `If-Match` conditional deletes on `DeleteObject`.
+- [x] Prevent misrouted virtual-hosted requests from hitting the wrong bucket.
+- [x] Fix delimited listing pagination (`NextMarker` / `NextContinuationToken`) in `ListObjectsV1` and `ListObjectsV2`.
+- [x] Quarantine orphaned backing files on startup reconciliation instead of silently deleting them, log quarantine counts, and abort startup if orphan ratio exceeds safety threshold unless overridden.
+- [x] Update docs (`s3-api.md`, `operations.md`, `storage-and-metadata.md`, `configuration.md`, `surface-ledger.md`).
 
 ### Layer 3: Modern Clients and Protocol Parity (`s3/modern-clients`, target v0.5.0)
 

@@ -20,6 +20,9 @@ import (
 
 // UploadPart handles PUT /{bucket}/{key}?partNumber={n}&uploadId={id}.
 func (h *ObjectHandlers) UploadPart(w http.ResponseWriter, r *http.Request) {
+	if h.rejectUnsupportedWriteHeaders(w, r) {
+		return
+	}
 	bucketName, key, uploadID, ok := h.multipartTarget(w, r, iam.ActionPutObject)
 	if !ok {
 		return
@@ -117,6 +120,9 @@ var partChecksumHeaders = []string{
 
 // UploadPartCopy handles PUT /{bucket}/{key}?partNumber={n}&uploadId={id} with x-amz-copy-source.
 func (h *ObjectHandlers) UploadPartCopy(w http.ResponseWriter, r *http.Request) {
+	if h.rejectUnsupportedWriteHeaders(w, r) {
+		return
+	}
 	bucketName, key, uploadID, ok := h.multipartTarget(w, r, iam.ActionPutObject)
 	if !ok {
 		return

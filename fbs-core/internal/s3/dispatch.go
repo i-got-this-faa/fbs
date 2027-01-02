@@ -1,17 +1,82 @@
 package s3
 
-import "net/http"
+import (
+	"net/http"
+	"net/url"
+)
+
+// unsupportedBucketSubresources lists S3 bucket query subresources that are not
+// implemented yet. Checking this set before falling through to list, create,
+// head, or delete prevents destructive wrong answers on unsupported APIs.
+var unsupportedBucketSubresources = []string{
+	"accelerate",
+	"acl",
+	"analytics",
+	"attributes",
+	"cors",
+	"encryption",
+	"intelligent-tiering",
+	"inventory",
+	"legal-hold",
+	"logging",
+	"metadataTable",
+	"metrics",
+	"notification",
+	"object-lock",
+	"ownershipControls",
+	"policy",
+	"policyStatus",
+	"publicAccessBlock",
+	"replication",
+	"requestPayment",
+	"retention",
+	"select",
+	"tagging",
+	"torrent",
+	"versioning",
+	"website",
+}
+
+// unsupportedObjectSubresources lists S3 object query subresources that are not
+// implemented yet so GET/HEAD/PUT/POST/DELETE never silently fall through.
+var unsupportedObjectSubresources = []string{
+	"acl",
+	"legal-hold",
+	"retention",
+	"select",
+	"tagging",
+	"torrent",
+	"versionId",
+}
+
+func hasAnyQueryKey(query url.Values, keys []string) bool {
+	for _, key := range keys {
+		if query.Has(key) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasUnsupportedBucketSubresource(query url.Values) bool {
+	return hasAnyQueryKey(query, unsupportedBucketSubresources)
+}
+
+func hasUnsupportedObjectSubresource(query url.Values) bool {
+	return hasAnyQueryKey(query, unsupportedObjectSubresources)
+}
 
 func (h *ObjectHandlers) DispatchBucketGet(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	// A lifecycle operation is never an operation on the bucket itself.
 	if query.Has("lifecycle") {
 		h.bucketLifecycle(w, r)
 		return
 	}
-	switch {
-	case query.Has("acl"), query.Has("cors"), query.Has("policy"):
+	if hasUnsupportedBucketSubresource(query) || query.Has("delete") || query.Has("uploadId") {
 		h.NotImplemented(w, r)
+		return
+	}
+	switch {
 	case query.Has("versions"):
 		h.ListObjectVersions(w, r)
 	case query.Has("uploads"):
@@ -27,14 +92,26 @@ func (h *ObjectHandlers) DispatchBucketGet(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+func (h *ObjectHandlers) DispatchBucketHead(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	if hasUnsupportedBucketSubresource(query) ||
+		query.Has("lifecycle") || query.Has("versions") || query.Has("uploads") ||
+		query.Has("location") || query.Has("delete") || query.Has("uploadId") {
+		h.NotImplemented(w, r)
+		return
+	}
+	h.HeadBucket(w, r)
+}
+
 func (h *ObjectHandlers) DispatchBucketPut(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	// A lifecycle operation is never an operation on the bucket itself.
 	if query.Has("lifecycle") {
 		h.bucketLifecycle(w, r)
 		return
 	}
-	if query.Has("acl") || query.Has("cors") || query.Has("policy") || query.Has("uploads") || query.Has("uploadId") {
+	if hasUnsupportedBucketSubresource(query) ||
+		query.Has("uploads") || query.Has("uploadId") || query.Has("delete") ||
+		query.Has("versions") || query.Has("location") {
 		h.NotImplemented(w, r)
 		return
 	}
@@ -47,7 +124,9 @@ func (h *ObjectHandlers) DispatchBucketPost(w http.ResponseWriter, r *http.Reque
 	case query.Has("delete"):
 		// AWS DeleteObjects: POST /{bucket}?delete
 		h.DeleteObjects(w, r)
-	case query.Has("acl"), query.Has("cors"), query.Has("policy"), query.Has("uploads"), query.Has("uploadId"), query.Has("lifecycle"), query.Has("versioning"):
+	case hasUnsupportedBucketSubresource(query) ||
+		query.Has("uploads") || query.Has("uploadId") || query.Has("lifecycle") ||
+		query.Has("versions") || query.Has("location"):
 		h.NotImplemented(w, r)
 	default:
 		WriteS3Error(w, r, http.StatusBadRequest, codeInvalidRequest, messageInvalidRequest)
@@ -56,13 +135,14 @@ func (h *ObjectHandlers) DispatchBucketPost(w http.ResponseWriter, r *http.Reque
 
 func (h *ObjectHandlers) DispatchBucketDelete(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	// A lifecycle operation is never an operation on the bucket itself.
 	if query.Has("lifecycle") {
 		h.bucketLifecycle(w, r)
 		return
 	}
 	switch {
-	case query.Has("cors"), query.Has("policy"), query.Has("uploads"), query.Has("uploadId"):
+	case hasUnsupportedBucketSubresource(query) ||
+		query.Has("uploads") || query.Has("uploadId") ||
+		query.Has("versions") || query.Has("location"):
 		h.NotImplemented(w, r)
 	case query.Has("delete"):
 		// Non-standard verb: fbs-web sends DeleteObjects as DELETE /{bucket}?delete.
@@ -74,6 +154,10 @@ func (h *ObjectHandlers) DispatchBucketDelete(w http.ResponseWriter, r *http.Req
 
 func (h *ObjectHandlers) DispatchObjectGet(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
+	if hasUnsupportedObjectSubresource(query) || query.Has("uploads") || query.Has("restore") {
+		h.NotImplemented(w, r)
+		return
+	}
 	if query.Has("uploadId") {
 		h.ListParts(w, r)
 		return
@@ -82,16 +166,24 @@ func (h *ObjectHandlers) DispatchObjectGet(w http.ResponseWriter, r *http.Reques
 		h.GetObjectAttributes(w, r)
 		return
 	}
-	if query.Has("acl") || query.Has("uploads") {
+	h.GetObject(w, r)
+}
+
+func (h *ObjectHandlers) DispatchObjectHead(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	if hasUnsupportedObjectSubresource(query) ||
+		query.Has("uploadId") || query.Has("attributes") ||
+		query.Has("uploads") || query.Has("restore") {
 		h.NotImplemented(w, r)
 		return
 	}
-	h.GetObject(w, r)
+	h.HeadObject(w, r)
 }
 
 func (h *ObjectHandlers) DispatchObjectPut(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	if query.Has("acl") || query.Has("uploads") {
+	if hasUnsupportedObjectSubresource(query) ||
+		query.Has("uploads") || query.Has("attributes") || query.Has("restore") {
 		h.NotImplemented(w, r)
 		return
 	}
@@ -108,7 +200,8 @@ func (h *ObjectHandlers) DispatchObjectPut(w http.ResponseWriter, r *http.Reques
 
 func (h *ObjectHandlers) DispatchObjectDelete(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	if query.Has("uploads") {
+	if hasUnsupportedObjectSubresource(query) ||
+		query.Has("uploads") || query.Has("attributes") || query.Has("restore") {
 		h.NotImplemented(w, r)
 		return
 	}
@@ -146,6 +239,10 @@ func (h *ObjectHandlers) DispatchPut(w http.ResponseWriter, r *http.Request) {
 // DispatchPost routes POST requests to either CreateMultipartUpload or CompleteMultipartUpload.
 func (h *ObjectHandlers) DispatchPost(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	if hasUnsupportedObjectSubresource(q) || q.Has("attributes") {
+		h.NotImplemented(w, r)
+		return
+	}
 	if q.Has("restore") {
 		h.RestoreObject(w, r)
 		return
