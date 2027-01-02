@@ -49,6 +49,8 @@ type Config struct {
 	DisableSigV2             bool
 	DefaultObjectOwnership   string
 	S3Domains                []string
+	S3WebsiteDomains         []string
+	EncryptionKey            string
 	PublicBaseURL            string
 	MetadataCacheSizeBytes   int64
 	S3CacheControl           string
@@ -164,6 +166,8 @@ func Load() (Config, error) {
 	disableSigV2Flag := flagSet.Bool("disable-sigv2", disableSigV2, "Disable AWS Signature Version 2 authentication (SigV4 and Bearer only)")
 	defaultObjectOwnership := flagSet.String("default-object-ownership", envOrDefault("FBS_DEFAULT_OBJECT_OWNERSHIP", defaults.DefaultObjectOwnership), "Default S3 Object Ownership for new buckets (BucketOwnerEnforced, BucketOwnerPreferred, or ObjectWriter)")
 	s3Domain := flagSet.String("s3-domain", envOrDefault("FBS_S3_DOMAIN", ""), "Comma-separated base domains for virtual-hosted S3 bucket addressing")
+	s3WebsiteDomain := flagSet.String("s3-website-domain", envOrDefault("FBS_S3_WEBSITE_DOMAIN", ""), "Comma-separated base domains for S3 static website hosting endpoints")
+	encryptionKey := flagSet.String("encryption-key", envRawOrDefault("FBS_ENCRYPTION_KEY", ""), "32-byte hex or base64 master key for SSE-S3 encryption")
 	publicBaseURL := flagSet.String("public-base-url", envOrDefault("FBS_PUBLIC_BASE_URL", defaults.PublicBaseURL), "Public base URL for ingress deployments")
 	metadataCacheSizeFlag := flagSet.String("metadata-cache-size", strconv.FormatInt(metadataCacheSize, 10), "Metadata cache byte budget")
 	s3CacheControl := flagSet.String("s3-cache-control", envRawOrDefault("FBS_S3_CACHE_CONTROL", defaults.S3CacheControl), "Cache-Control for authenticated S3 object reads")
@@ -203,6 +207,8 @@ func Load() (Config, error) {
 		DisableSigV2:             *disableSigV2Flag,
 		DefaultObjectOwnership:   strings.TrimSpace(*defaultObjectOwnership),
 		S3Domains:                normalizeDomains(*s3Domain),
+		S3WebsiteDomains:         normalizeDomains(*s3WebsiteDomain),
+		EncryptionKey:            strings.TrimSpace(*encryptionKey),
 		PublicBaseURL:            strings.TrimSpace(*publicBaseURL),
 		MetadataCacheSizeBytes:   parsedMetadataCacheSize,
 		S3CacheControl:           strings.TrimSpace(*s3CacheControl),

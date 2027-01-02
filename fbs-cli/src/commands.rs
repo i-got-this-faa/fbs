@@ -20,6 +20,7 @@ pub struct UploadArgs {
     pub content_language: Option<String>,
     pub meta: Vec<String>,
     pub tag: Vec<String>,
+    pub sse: Option<String>,
     pub json: bool,
 }
 
@@ -75,6 +76,7 @@ pub fn upload(args: UploadArgs) -> Result<()> {
 
     let user_metadata = parse_meta_pairs(&args.meta)?;
     let tags = parse_tag_pairs(&args.tag)?;
+    let sse = parse_sse_algorithm(args.sse.as_deref())?;
     let headers = ObjectHeaders {
         content_type,
         cache_control: args.cache_control,
@@ -83,6 +85,7 @@ pub fn upload(args: UploadArgs) -> Result<()> {
         content_language: args.content_language,
         user_metadata,
         tags,
+        sse,
     };
 
     let config = config::load_with_env()?;
@@ -143,6 +146,17 @@ fn parse_tag_pairs(pairs: &[String]) -> Result<Vec<(String, String)>> {
         out.push((k.to_owned(), v.to_owned()));
     }
     Ok(out)
+}
+
+fn parse_sse_algorithm(value: Option<&str>) -> Result<Option<String>> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("AES256") {
+        return Ok(Some("AES256".to_owned()));
+    }
+    bail!("invalid --sse {raw:?}: only AES256 is supported")
 }
 
 pub fn list(bucket: String, prefix: Option<String>, json: bool) -> Result<()> {
@@ -280,5 +294,15 @@ mod tests {
         );
         assert!(parse_tag_pairs(&["env=1".into(), "env=2".into()]).is_err());
         assert!(parse_tag_pairs(&["=missing-key".into()]).is_err());
+    }
+
+    #[test]
+    fn sse_algorithm_validates_aes256() {
+        assert_eq!(parse_sse_algorithm(None).expect("none"), None);
+        assert_eq!(
+            parse_sse_algorithm(Some("aes256")).expect("aes256"),
+            Some("AES256".into())
+        );
+        assert!(parse_sse_algorithm(Some("aws:kms")).is_err());
     }
 }

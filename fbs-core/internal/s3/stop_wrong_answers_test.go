@@ -33,8 +33,6 @@ func TestUnsupportedBucketSubresourcesReturn501AndKeepBucket(t *testing.T) {
 	env := newObjectTestEnv(t)
 
 	for _, sub := range []string{
-		"encryption", "website",
-		"notification", "replication", "logging",
 		"accelerate", "requestPayment",
 		"analytics", "metrics", "inventory", "intelligent-tiering",
 	} {
@@ -62,10 +60,8 @@ func TestUnsupportedWriteAndReadHeadersReturn501(t *testing.T) {
 		path    string
 		headers map[string]string
 	}{
-		{"put sse-s3", http.MethodPut, "/" + env.bucket + "/sse.txt", map[string]string{"x-amz-server-side-encryption": "AES256"}},
-		{"put sse-c", http.MethodPut, "/" + env.bucket + "/ssec.txt", map[string]string{"x-amz-server-side-encryption-customer-algorithm": "AES256"}},
-		{"get with sse-c", http.MethodGet, "/" + env.bucket + "/plain.txt", map[string]string{"x-amz-server-side-encryption-customer-algorithm": "AES256"}},
-		{"head with sse-c", http.MethodHead, "/" + env.bucket + "/plain.txt", map[string]string{"x-amz-server-side-encryption-customer-algorithm": "AES256"}},
+		{"put sse-kms", http.MethodPut, "/" + env.bucket + "/kms.txt", map[string]string{"x-amz-server-side-encryption": "aws:kms"}},
+		{"put sse-kms key id", http.MethodPut, "/" + env.bucket + "/kms2.txt", map[string]string{"x-amz-server-side-encryption-aws-kms-key-id": "alias/test"}},
 	}
 
 	for _, tc := range cases {

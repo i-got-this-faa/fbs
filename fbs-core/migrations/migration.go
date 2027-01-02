@@ -462,6 +462,38 @@ CREATE INDEX IF NOT EXISTS idx_object_versions_storage_path
 			return nil
 		},
 	},
+	{
+		version: 21,
+		name:    "add_encryption_notifications_website_logging_replication",
+		run: func(tx *sql.Tx) error {
+			cols := []struct {
+				table, name, typ, def string
+			}{
+				{"buckets", "encryption_json", "TEXT", "''"},
+				{"buckets", "notification_json", "TEXT", "''"},
+				{"buckets", "website_json", "TEXT", "''"},
+				{"buckets", "logging_json", "TEXT", "''"},
+				{"buckets", "replication_json", "TEXT", "''"},
+				{"objects", "sse_algorithm", "TEXT", "''"},
+				{"objects", "sse_key_md5", "TEXT", "''"},
+				{"objects", "sse_encrypted_dek", "TEXT", "''"},
+				{"objects", "replication_status", "TEXT", "''"},
+				{"object_versions", "sse_algorithm", "TEXT", "''"},
+				{"object_versions", "sse_key_md5", "TEXT", "''"},
+				{"object_versions", "sse_encrypted_dek", "TEXT", "''"},
+				{"object_versions", "replication_status", "TEXT", "''"},
+				{"multipart_uploads", "sse_algorithm", "TEXT", "''"},
+				{"multipart_uploads", "sse_key_md5", "TEXT", "''"},
+				{"multipart_uploads", "sse_encrypted_dek", "TEXT", "''"},
+			}
+			for _, c := range cols {
+				if err := addColumnIfMissing(tx, c.table, c.name, c.typ, c.def); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	},
 }
 
 // validSQLIdentifier matches simple SQLite identifiers: letter/digit/underscore,

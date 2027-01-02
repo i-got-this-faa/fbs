@@ -206,7 +206,7 @@ func objectKey(bucketName, key string) cacheKey {
 }
 
 func estimateBucketSize(bucket *Bucket) int64 {
-	size := bucketCacheOverhead + int64(len(bucket.Name)+len(bucket.OwnerID)+len(bucket.VersioningStatus)+len(bucket.ObjectLockDefaultMode)+len(bucket.PolicyJSON)+len(bucket.PublicAccessBlockJSON)+len(bucket.OwnershipControls)+len(bucket.ACLJSON)+len(bucket.CORSJSON))
+	size := bucketCacheOverhead + int64(len(bucket.Name)+len(bucket.OwnerID)+len(bucket.VersioningStatus)+len(bucket.ObjectLockDefaultMode)+len(bucket.PolicyJSON)+len(bucket.PublicAccessBlockJSON)+len(bucket.OwnershipControls)+len(bucket.ACLJSON)+len(bucket.CORSJSON)+len(bucket.EncryptionJSON)+len(bucket.NotificationJSON)+len(bucket.WebsiteJSON)+len(bucket.LoggingJSON)+len(bucket.ReplicationJSON))
 	for k, v := range bucket.Tags {
 		size += 64 + int64(len(k)+len(v))
 	}
@@ -214,7 +214,7 @@ func estimateBucketSize(bucket *Bucket) int64 {
 }
 
 func estimateObjectSize(object *Object) int64 {
-	size := objectCacheOverhead + int64(len(object.ID)+len(object.BucketName)+len(object.Key)+len(object.VersionID)+len(object.ETag)+len(object.ContentType)+len(object.ContentEncoding)+len(object.ContentDisposition)+len(object.ContentLanguage)+len(object.CacheControl)+len(object.Expires)+len(object.StoragePath)+len(object.StorageClass)+len(object.ChecksumCRC32)+len(object.ChecksumCRC32C)+len(object.ChecksumCRC64NVME)+len(object.ChecksumSHA1)+len(object.ChecksumSHA256)+len(object.RetentionMode)+len(object.RetainUntilDate)+len(object.LegalHoldStatus)+len(object.ACLJSON))
+	size := objectCacheOverhead + int64(len(object.ID)+len(object.BucketName)+len(object.Key)+len(object.VersionID)+len(object.ETag)+len(object.ContentType)+len(object.ContentEncoding)+len(object.ContentDisposition)+len(object.ContentLanguage)+len(object.CacheControl)+len(object.Expires)+len(object.StoragePath)+len(object.StorageClass)+len(object.ChecksumCRC32)+len(object.ChecksumCRC32C)+len(object.ChecksumCRC64NVME)+len(object.ChecksumSHA1)+len(object.ChecksumSHA256)+len(object.RetentionMode)+len(object.RetainUntilDate)+len(object.LegalHoldStatus)+len(object.ACLJSON)+len(object.SSEAlgorithm)+len(object.SSEKeyMD5)+len(object.SSEEncryptedDEK)+len(object.ReplicationStatus))
 	if object.UserMetadata != nil {
 		size += 64 // map header and initial allocation
 	}
@@ -346,6 +346,31 @@ func (r *cachedBucketRepository) UpdateACL(ctx context.Context, name, aclJSON st
 func (r *cachedBucketRepository) UpdateCORS(ctx context.Context, name, corsJSON string) error {
 	defer r.cache.evictBucket(name)
 	return r.delegate.UpdateCORS(ctx, name, corsJSON)
+}
+
+func (r *cachedBucketRepository) UpdateEncryption(ctx context.Context, name, encryptionJSON string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateEncryption(ctx, name, encryptionJSON)
+}
+
+func (r *cachedBucketRepository) UpdateNotification(ctx context.Context, name, notificationJSON string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateNotification(ctx, name, notificationJSON)
+}
+
+func (r *cachedBucketRepository) UpdateWebsite(ctx context.Context, name, websiteJSON string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateWebsite(ctx, name, websiteJSON)
+}
+
+func (r *cachedBucketRepository) UpdateLogging(ctx context.Context, name, loggingJSON string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateLogging(ctx, name, loggingJSON)
+}
+
+func (r *cachedBucketRepository) UpdateReplication(ctx context.Context, name, replicationJSON string) error {
+	defer r.cache.evictBucket(name)
+	return r.delegate.UpdateReplication(ctx, name, replicationJSON)
 }
 
 func (r *cachedBucketRepository) Delete(ctx context.Context, name string) error {

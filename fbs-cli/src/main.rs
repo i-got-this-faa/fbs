@@ -78,6 +78,10 @@ enum Command {
         #[arg(long = "tag", value_name = "KEY=VALUE")]
         tag: Vec<String>,
 
+        /// Server-side encryption algorithm (AES256).
+        #[arg(long = "sse", value_name = "ALGORITHM")]
+        sse: Option<String>,
+
         /// Emit structured JSON instead of only the URL.
         #[arg(long)]
         json: bool,
@@ -148,6 +152,7 @@ fn main() {
             content_language,
             meta,
             tag,
+            sse,
             json,
         } => fbs_cli::commands::upload(fbs_cli::commands::UploadArgs {
             file,
@@ -163,6 +168,7 @@ fn main() {
             content_language,
             meta,
             tag,
+            sse,
             json,
         }),
         Command::List {

@@ -19,6 +19,7 @@ import (
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/auth"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/iam"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/metadata"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3crypto"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
 
@@ -184,6 +185,10 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	enc, ok := h.parseWriteEncryption(w, synthReq, bucket)
+	if !ok {
+		return
+	}
 	pipeline, err := newChecksumPipeline(synthReq)
 	if err != nil {
 		if errors.Is(err, errInvalidDigest) {
@@ -194,11 +199,22 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	storagePath, size, err := storage.WriteForClass(r.Context(), h.Storage, storageClass, bucketName, key, pipeline.Reader(bytes.NewReader(fileBytes)))
+	counted := &byteCountReader{r: pipeline.Reader(bytes.NewReader(fileBytes))}
+	var writeStream io.Reader = counted
+	if len(enc.rawKey) > 0 {
+		writeStream, err = s3crypto.NewEncryptReader(counted, enc.rawKey)
+		if err != nil {
+			WriteS3Error(w, r, http.StatusInternalServerError, codeInternalError, messageInternalError)
+			return
+		}
+	}
+
+	storagePath, _, err := storage.WriteForClass(r.Context(), h.Storage, storageClass, bucketName, key, writeStream)
 	if err != nil {
 		h.writeStorageMutationError(w, r, err, bucketName, key, "")
 		return
 	}
+	size := counted.n
 	if err := pipeline.Validate(); err != nil {
 		_ = h.Storage.Delete(r.Context(), storagePath)
 		WriteS3Error(w, r, http.StatusBadRequest, codeBadDigest, messageBadDigest)
@@ -233,11 +249,17 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 		RetainUntilDate:    lockHeaders.retainUntilDate,
 		LegalHoldStatus:    lockHeaders.legalHoldStatus,
 		ACLJSON:            aclJSON,
+		SSEAlgorithm:       enc.algorithm,
+		SSEKeyMD5:          enc.keyMD5,
+		SSEEncryptedDEK:    enc.encryptedDEK,
 		ChecksumCRC32:      cs["x-amz-checksum-crc32"],
 		ChecksumCRC32C:     cs["x-amz-checksum-crc32c"],
 		ChecksumCRC64NVME:  cs["x-amz-checksum-crc64nvme"],
 		ChecksumSHA1:       cs["x-amz-checksum-sha1"],
 		ChecksumSHA256:     cs["x-amz-checksum-sha256"],
+	}
+	if bucket.VersioningStatus == metadata.VersioningEnabled && len(matchingReplicationRules(bucket, key)) > 0 {
+		obj.ReplicationStatus = replicationStatusPending
 	}
 
 	var replacedPath string
@@ -253,6 +275,8 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.recordActivity(r, metadata.ActivityPutObject, bucketName, key, size, obj.ETag)
+	h.emitBucketNotification(bucket, "s3:ObjectCreated:Post", obj)
+	h.triggerReplication(bucket, obj)
 	if replacedPath != "" && replacedPath != storagePath {
 		h.deleteStoredFile(replacedPath, "delete old object backing file after post", bucketName, key)
 	}
@@ -263,6 +287,7 @@ func (h *ObjectHandlers) PostObject(w http.ResponseWriter, r *http.Request) {
 	if bucket.VersioningStatus != "" {
 		w.Header().Set("x-amz-version-id", obj.EffectiveVersionID())
 	}
+	setEncryptionWriteResponseHeaders(w, enc)
 	for name, value := range cs {
 		w.Header().Set(name, value)
 	}

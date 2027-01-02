@@ -34,6 +34,9 @@ type MultipartUpload struct {
 	RetainUntilDate    string
 	LegalHoldStatus    string
 	ACLJSON            string
+	SSEAlgorithm       string
+	SSEKeyMD5          string
+	SSEEncryptedDEK    string
 }
 
 // MultipartPart represents a row in the multipart_parts table.
@@ -113,12 +116,12 @@ func NewMultipartUploadRepository(db *sql.DB) MultipartUploadRepository {
 	return &sqliteMultipartUploadRepository{db: db}
 }
 
-const multipartUploadSelectColumns = `id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json`
+const multipartUploadSelectColumns = `id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json, sse_algorithm, sse_key_md5, sse_encrypted_dek`
 
 func (r *sqliteMultipartUploadRepository) Create(ctx context.Context, upload *MultipartUpload) error {
 	const q = `
-		INSERT INTO multipart_uploads (id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		INSERT INTO multipart_uploads (id, bucket_name, key, content_type, status, created_at, status_updated_at, checksum_algorithm, user_metadata, storage_class, storage_target, content_encoding, content_disposition, content_language, cache_control, expires, tags_json, retention_mode, retain_until_date, legal_hold_status, acl_json, sse_algorithm, sse_key_md5, sse_encrypted_dek)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	if upload.ContentType == "" {
 		upload.ContentType = "application/octet-stream"
@@ -174,6 +177,9 @@ func (r *sqliteMultipartUploadRepository) Create(ctx context.Context, upload *Mu
 		upload.RetainUntilDate,
 		upload.LegalHoldStatus,
 		upload.ACLJSON,
+		upload.SSEAlgorithm,
+		upload.SSEKeyMD5,
+		upload.SSEEncryptedDEK,
 	)
 	if err != nil {
 		return fmt.Errorf("create multipart upload: %w", err)
@@ -617,7 +623,7 @@ func scanMultipartUpload(row rowScanner) (*MultipartUpload, error) {
 	var createdAt, statusUpdatedAt string
 	var metaStr, checksumAlgorithm, tagsStr sql.NullString
 
-	err := row.Scan(&u.ID, &u.BucketName, &u.Key, &u.ContentType, &u.Status, &createdAt, &statusUpdatedAt, &checksumAlgorithm, &metaStr, &u.StorageClass, &u.StorageTarget, &u.ContentEncoding, &u.ContentDisposition, &u.ContentLanguage, &u.CacheControl, &u.Expires, &tagsStr, &u.RetentionMode, &u.RetainUntilDate, &u.LegalHoldStatus, &u.ACLJSON)
+	err := row.Scan(&u.ID, &u.BucketName, &u.Key, &u.ContentType, &u.Status, &createdAt, &statusUpdatedAt, &checksumAlgorithm, &metaStr, &u.StorageClass, &u.StorageTarget, &u.ContentEncoding, &u.ContentDisposition, &u.ContentLanguage, &u.CacheControl, &u.Expires, &tagsStr, &u.RetentionMode, &u.RetainUntilDate, &u.LegalHoldStatus, &u.ACLJSON, &u.SSEAlgorithm, &u.SSEKeyMD5, &u.SSEEncryptedDEK)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrMultipartUploadNotFound
 	}

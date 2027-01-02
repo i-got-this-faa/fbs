@@ -6,30 +6,25 @@ import (
 )
 
 // unsupportedBucketSubresources lists S3 bucket query subresources that are not
-// implemented yet. Checking this set before falling through to list, create,
-// head, or delete prevents destructive wrong answers on unsupported APIs.
+// implemented (AWS-only cloud services). Checking this set before falling
+// through prevents destructive wrong answers on unsupported APIs.
 var unsupportedBucketSubresources = []string{
 	"accelerate",
 	"analytics",
 	"attributes",
-	"encryption",
 	"intelligent-tiering",
 	"inventory",
 	"legal-hold",
-	"logging",
 	"metadataTable",
 	"metrics",
-	"notification",
-	"replication",
 	"requestPayment",
 	"retention",
 	"select",
 	"torrent",
-	"website",
 }
 
 // unsupportedObjectSubresources lists S3 object query subresources that are not
-// implemented yet so GET/HEAD/PUT/POST/DELETE never silently fall through.
+// implemented (AWS-only services) so GET/HEAD/PUT/POST/DELETE never fall through.
 var unsupportedObjectSubresources = []string{
 	"select",
 	"torrent",
@@ -85,6 +80,21 @@ func (h *ObjectHandlers) DispatchBucketGet(w http.ResponseWriter, r *http.Reques
 	case query.Has("cors"):
 		h.GetBucketCORS(w, r)
 		return
+	case query.Has("encryption"):
+		h.GetBucketEncryption(w, r)
+		return
+	case query.Has("notification"):
+		h.GetBucketNotification(w, r)
+		return
+	case query.Has("website"):
+		h.GetBucketWebsite(w, r)
+		return
+	case query.Has("logging"):
+		h.GetBucketLogging(w, r)
+		return
+	case query.Has("replication"):
+		h.GetBucketReplication(w, r)
+		return
 	}
 	if hasUnsupportedBucketSubresource(query) || query.Has("delete") || query.Has("uploadId") {
 		h.NotImplemented(w, r)
@@ -112,8 +122,9 @@ func (h *ObjectHandlers) DispatchBucketHead(w http.ResponseWriter, r *http.Reque
 		query.Has("lifecycle") || query.Has("versioning") || query.Has("tagging") ||
 		query.Has("object-lock") || query.Has("policy") || query.Has("policyStatus") ||
 		query.Has("publicAccessBlock") || query.Has("ownershipControls") ||
-		query.Has("acl") || query.Has("cors") ||
-		query.Has("versions") || query.Has("uploads") ||
+		query.Has("acl") || query.Has("cors") || query.Has("encryption") ||
+		query.Has("notification") || query.Has("website") || query.Has("logging") ||
+		query.Has("replication") || query.Has("versions") || query.Has("uploads") ||
 		query.Has("location") || query.Has("delete") || query.Has("uploadId") {
 		h.NotImplemented(w, r)
 		return
@@ -151,6 +162,21 @@ func (h *ObjectHandlers) DispatchBucketPut(w http.ResponseWriter, r *http.Reques
 	case query.Has("cors"):
 		h.PutBucketCORS(w, r)
 		return
+	case query.Has("encryption"):
+		h.PutBucketEncryption(w, r)
+		return
+	case query.Has("notification"):
+		h.PutBucketNotification(w, r)
+		return
+	case query.Has("website"):
+		h.PutBucketWebsite(w, r)
+		return
+	case query.Has("logging"):
+		h.PutBucketLogging(w, r)
+		return
+	case query.Has("replication"):
+		h.PutBucketReplication(w, r)
+		return
 	}
 	if hasUnsupportedBucketSubresource(query) ||
 		query.Has("policyStatus") ||
@@ -175,6 +201,8 @@ func (h *ObjectHandlers) DispatchBucketPost(w http.ResponseWriter, r *http.Reque
 		query.Has("versioning") || query.Has("tagging") || query.Has("object-lock") ||
 		query.Has("policy") || query.Has("policyStatus") || query.Has("publicAccessBlock") ||
 		query.Has("ownershipControls") || query.Has("acl") || query.Has("cors") ||
+		query.Has("encryption") || query.Has("notification") || query.Has("website") ||
+		query.Has("logging") || query.Has("replication") ||
 		query.Has("versions") || query.Has("location"):
 		h.NotImplemented(w, r)
 	default:
@@ -203,11 +231,21 @@ func (h *ObjectHandlers) DispatchBucketDelete(w http.ResponseWriter, r *http.Req
 	case query.Has("cors"):
 		h.DeleteBucketCORS(w, r)
 		return
+	case query.Has("encryption"):
+		h.DeleteBucketEncryption(w, r)
+		return
+	case query.Has("website"):
+		h.DeleteBucketWebsite(w, r)
+		return
+	case query.Has("replication"):
+		h.DeleteBucketReplication(w, r)
+		return
 	}
 	switch {
 	case hasUnsupportedBucketSubresource(query) ||
 		query.Has("versioning") || query.Has("object-lock") ||
 		query.Has("policyStatus") || query.Has("acl") ||
+		query.Has("notification") || query.Has("logging") ||
 		query.Has("uploads") || query.Has("uploadId") ||
 		query.Has("versions") || query.Has("location"):
 		h.NotImplemented(w, r)

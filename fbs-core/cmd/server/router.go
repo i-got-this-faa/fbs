@@ -52,8 +52,10 @@ func newRouter(cfg config.Config, logger *slog.Logger, app *app) http.Handler {
 		// which compiles in the /_health/auth debug endpoint.
 		registerExtraRoutes(r, app.authChain, auth.LogInternalErrors(logger, writeJSONAuthError))
 	})
-	withBucketCORS := s3.BucketCORSMiddleware(app.objects.Buckets, cfg.CORSAllowedOrigins)(base)
-	return s3.VirtualHostRouter(cfg.S3Domains, cfg.PublicBaseURL)(withBucketCORS)
+	withAccessLogs := s3.AccessLogMiddleware(app.objects)(base)
+	withBucketCORS := s3.BucketCORSMiddleware(app.objects.Buckets, cfg.CORSAllowedOrigins)(withAccessLogs)
+	withVirtualHost := s3.VirtualHostRouter(cfg.S3Domains, cfg.PublicBaseURL)(withBucketCORS)
+	return s3.WebsiteRouter(cfg.S3WebsiteDomains, app.objects)(withVirtualHost)
 }
 
 // requireS3AuthOrAnonymous authenticates S3 requests when credentials are

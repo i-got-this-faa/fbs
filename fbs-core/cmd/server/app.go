@@ -14,6 +14,7 @@ import (
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/objectops"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/publicread"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3"
+	"github.com/i-got-this-faa/fbs/fbs-core/internal/s3crypto"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/setup"
 	"github.com/i-got-this-faa/fbs/fbs-core/internal/storage"
 )
@@ -61,16 +62,21 @@ func newApp(cfg config.Config, db *sql.DB, store storage.DiskEngine, logger *slo
 	if drive != nil {
 		store = &driveDisk{DiskEngine: store, drive: drive}
 	}
+	masterKey, err := s3crypto.LoadOrCreateMasterKey(cfg.EncryptionKey, cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("initialize encryption master key: %w", err)
+	}
 	sigv4UserRepo := metadata.NewSigV4UserRepository(db)
 	app := &app{
 		objects: &s3.ObjectHandlers{
-			Lifecycle:         metadata.NewLifecycleRepository(db, cache),
-			Versions:          metadata.NewVersionRepository(db, cache),
-			OnlineTransitions: onlineTransitions,
-			Users:             userRepo,
+			Lifecycle:              metadata.NewLifecycleRepository(db, cache),
+			Versions:               metadata.NewVersionRepository(db, cache),
+			OnlineTransitions:      onlineTransitions,
+			Users:                  userRepo,
 			SigV4Users:             sigv4UserRepo,
 			DisableSigV2:           cfg.DisableSigV2,
 			DefaultObjectOwnership: cfg.DefaultObjectOwnership,
+			EncryptionKey:          masterKey,
 			Buckets:                bucketRepo,
 			Objects:           objectRepo,
 			Activity:          activityRepo,

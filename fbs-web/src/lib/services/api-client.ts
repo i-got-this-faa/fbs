@@ -3,9 +3,11 @@ import type {
 	ActivityItem,
 	Bucket,
 	BucketLocation,
+	BucketLoggingConfig,
 	BucketObjectLockConfig,
 	BucketObjectOwnership,
 	BucketVersioningStatus,
+	BucketWebsiteConfig,
 	CopyObjectRequest,
 	CopyObjectResult,
 	CreateKeyRequest,
@@ -53,7 +55,10 @@ import {
 import { completeMultipartUpload } from './multipart-completion';
 import { sha256Base64, sha256Hex } from '$lib/utils/crypto';
 import {
+	buildBucketEncryptionXml,
+	buildBucketLoggingXml,
 	buildBucketVersioningXml,
+	buildBucketWebsiteXml,
 	buildCompleteMultipartUploadXml,
 	buildDeleteObjectsXml,
 	buildLegalHoldXml,
@@ -61,8 +66,11 @@ import {
 	buildOwnershipControlsXml,
 	buildPublicAccessBlockXml,
 	buildTaggingXml,
+	parseBucketEncryption,
 	parseBucketLocation,
+	parseBucketLogging,
 	parseBucketVersioning,
+	parseBucketWebsite,
 	parseCopyObjectResult,
 	parseDeleteObjectsResult,
 	parseInitiateMultipartUploadResult,
@@ -741,6 +749,12 @@ export class FbsApiClient implements FbsClient {
 			objectLockRetainUntilDate:
 				res.headers.get('x-amz-object-lock-retain-until-date') ?? undefined,
 			objectLockLegalHold: legalHold === 'ON' || legalHold === 'OFF' ? legalHold : undefined,
+			serverSideEncryption: res.headers.get('x-amz-server-side-encryption') ?? undefined,
+			sseCustomerAlgorithm:
+				res.headers.get('x-amz-server-side-encryption-customer-algorithm') ?? undefined,
+			sseCustomerKeyMd5:
+				res.headers.get('x-amz-server-side-encryption-customer-key-md5') ?? undefined,
+			replicationStatus: res.headers.get('x-amz-replication-status') ?? undefined,
 			checksums: hasChecksums ? checksums : undefined,
 			userMetadata: Object.keys(userMetadata).length > 0 ? userMetadata : undefined,
 			lastModified: res.headers.get('last-modified') ?? new Date().toISOString()
@@ -1316,6 +1330,139 @@ export class FbsApiClient implements FbsClient {
 		});
 		if (!res.ok && res.status !== 204) {
 			await this.throwS3Error(res, 'Failed to delete bucket CORS rules');
+		}
+	}
+
+	// ── Encryption, notifications, website, logging, replication ─────────
+	async getBucketEncryption(bucket: string): Promise<string | null> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?encryption`);
+		if (res.status === 404) return null;
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load bucket encryption');
+		}
+		return parseBucketEncryption(await res.text());
+	}
+
+	async putBucketEncryption(bucket: string, algorithm: 'AES256'): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?encryption`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body: buildBucketEncryptionXml(algorithm)
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to save bucket encryption');
+		}
+	}
+
+	async deleteBucketEncryption(bucket: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?encryption`, {
+			method: 'DELETE'
+		});
+		if (!res.ok && res.status !== 204) {
+			await this.throwS3Error(res, 'Failed to delete bucket encryption');
+		}
+	}
+
+	async getBucketNotificationXml(bucket: string): Promise<string | null> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?notification`);
+		if (res.status === 404) return null;
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load bucket notifications');
+		}
+		const text = await res.text();
+		return text.includes('<TopicConfiguration') || text.includes('<QueueConfiguration')
+			? text
+			: null;
+	}
+
+	async putBucketNotificationXml(bucket: string, xml: string): Promise<void> {
+		const body =
+			xml.trim() || '<NotificationConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"/>';
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?notification`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to save bucket notifications');
+		}
+	}
+
+	async getBucketWebsite(bucket: string): Promise<BucketWebsiteConfig | null> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?website`);
+		if (res.status === 404) return null;
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load bucket website configuration');
+		}
+		return parseBucketWebsite(await res.text());
+	}
+
+	async putBucketWebsite(bucket: string, config: BucketWebsiteConfig): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?website`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body: buildBucketWebsiteXml(config)
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to save bucket website configuration');
+		}
+	}
+
+	async deleteBucketWebsite(bucket: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?website`, {
+			method: 'DELETE'
+		});
+		if (!res.ok && res.status !== 204) {
+			await this.throwS3Error(res, 'Failed to delete bucket website configuration');
+		}
+	}
+
+	async getBucketLogging(bucket: string): Promise<BucketLoggingConfig | null> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?logging`);
+		if (res.status === 404) return null;
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load bucket logging configuration');
+		}
+		return parseBucketLogging(await res.text());
+	}
+
+	async putBucketLogging(bucket: string, config: BucketLoggingConfig | null): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?logging`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body: buildBucketLoggingXml(config)
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to save bucket logging configuration');
+		}
+	}
+
+	async getBucketReplicationXml(bucket: string): Promise<string | null> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?replication`);
+		if (res.status === 404) return null;
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to load bucket replication configuration');
+		}
+		return res.text();
+	}
+
+	async putBucketReplicationXml(bucket: string, xml: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?replication`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/xml' },
+			body: xml
+		});
+		if (!res.ok) {
+			await this.throwS3Error(res, 'Failed to save bucket replication configuration');
+		}
+	}
+
+	async deleteBucketReplication(bucket: string): Promise<void> {
+		const res = await this.s3Fetch(`/${encodeBucketName(bucket)}?replication`, {
+			method: 'DELETE'
+		});
+		if (!res.ok && res.status !== 204) {
+			await this.throwS3Error(res, 'Failed to delete bucket replication configuration');
 		}
 	}
 }

@@ -55,6 +55,27 @@
 	let hasCors = $state(false);
 	let savingCors = $state(false);
 
+	let encryptionAlgorithm = $state<string | null>(null);
+	let savingEncryption = $state(false);
+
+	let websiteIndex = $state('');
+	let websiteError = $state('');
+	let hasWebsite = $state(false);
+	let savingWebsite = $state(false);
+
+	let logTargetBucket = $state('');
+	let logTargetPrefix = $state('');
+	let hasLogging = $state(false);
+	let savingLogging = $state(false);
+
+	let notificationXml = $state('');
+	let hasNotification = $state(false);
+	let savingNotification = $state(false);
+
+	let replicationXml = $state('');
+	let hasReplication = $state(false);
+	let savingReplication = $state(false);
+
 	$effect(() => {
 		const bucket = bucketName;
 		untrack(() => {
@@ -71,17 +92,35 @@
 		error = null;
 		notice = null;
 		try {
-			const [ver, lock, bucketTags, lc, loadedPab, loadedOwn, loadedPolicy, loadedCors] =
-				await Promise.all([
-					client.getBucketVersioning(bucket),
-					client.getBucketObjectLock(bucket),
-					client.getBucketTagging(bucket),
-					client.getBucketLifecycleXml(bucket),
-					client.getPublicAccessBlock(bucket),
-					client.getBucketOwnershipControls(bucket),
-					client.getBucketPolicy(bucket),
-					client.getBucketCorsXml(bucket)
-				]);
+			const [
+				ver,
+				lock,
+				bucketTags,
+				lc,
+				loadedPab,
+				loadedOwn,
+				loadedPolicy,
+				loadedCors,
+				loadedEnc,
+				loadedWeb,
+				loadedLog,
+				loadedNotif,
+				loadedRepl
+			] = await Promise.all([
+				client.getBucketVersioning(bucket),
+				client.getBucketObjectLock(bucket),
+				client.getBucketTagging(bucket),
+				client.getBucketLifecycleXml(bucket),
+				client.getPublicAccessBlock(bucket),
+				client.getBucketOwnershipControls(bucket),
+				client.getBucketPolicy(bucket),
+				client.getBucketCorsXml(bucket),
+				client.getBucketEncryption(bucket),
+				client.getBucketWebsite(bucket),
+				client.getBucketLogging(bucket),
+				client.getBucketNotificationXml(bucket),
+				client.getBucketReplicationXml(bucket)
+			]);
 			versioning = ver;
 			objectLock = lock;
 			lockDefaultMode = lock.defaultMode ?? '';
@@ -104,6 +143,17 @@
 			policyJson = loadedPolicy ?? '';
 			hasCors = loadedCors !== null;
 			corsXml = loadedCors ?? '';
+			encryptionAlgorithm = loadedEnc;
+			hasWebsite = loadedWeb !== null;
+			websiteIndex = loadedWeb?.indexDocumentSuffix ?? '';
+			websiteError = loadedWeb?.errorDocumentKey ?? '';
+			hasLogging = loadedLog !== null;
+			logTargetBucket = loadedLog?.targetBucket ?? '';
+			logTargetPrefix = loadedLog?.targetPrefix ?? '';
+			hasNotification = loadedNotif !== null;
+			notificationXml = loadedNotif ?? '';
+			hasReplication = loadedRepl !== null;
+			replicationXml = loadedRepl ?? '';
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to load bucket settings';
 		} finally {
@@ -355,6 +405,201 @@
 			error = err instanceof Error ? err.message : 'Failed to remove CORS configuration';
 		} finally {
 			savingCors = false;
+		}
+	}
+
+	async function toggleEncryption(enable: boolean) {
+		const client = connection.client;
+		if (!client || savingEncryption) return;
+		savingEncryption = true;
+		error = null;
+		notice = null;
+		try {
+			if (enable) {
+				await client.putBucketEncryption(bucketName, 'AES256');
+				encryptionAlgorithm = 'AES256';
+				notice = 'Default AES256 encryption enabled.';
+			} else {
+				await client.deleteBucketEncryption(bucketName);
+				encryptionAlgorithm = null;
+				notice = 'Default encryption disabled.';
+			}
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to update encryption';
+		} finally {
+			savingEncryption = false;
+		}
+	}
+
+	async function saveWebsite(event: Event) {
+		event.preventDefault();
+		const client = connection.client;
+		if (!client || savingWebsite) return;
+		const suffix = websiteIndex.trim();
+		if (!suffix) {
+			error = 'Index document suffix is required.';
+			return;
+		}
+		savingWebsite = true;
+		error = null;
+		notice = null;
+		try {
+			await client.putBucketWebsite(bucketName, {
+				indexDocumentSuffix: suffix,
+				errorDocumentKey: websiteError.trim() || undefined
+			});
+			hasWebsite = true;
+			notice = 'Static website hosting saved.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to save website hosting';
+		} finally {
+			savingWebsite = false;
+		}
+	}
+
+	async function clearWebsite() {
+		const client = connection.client;
+		if (!client || savingWebsite) return;
+		savingWebsite = true;
+		error = null;
+		notice = null;
+		try {
+			await client.deleteBucketWebsite(bucketName);
+			websiteIndex = '';
+			websiteError = '';
+			hasWebsite = false;
+			notice = 'Static website hosting disabled.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to disable website hosting';
+		} finally {
+			savingWebsite = false;
+		}
+	}
+
+	async function saveLogging(event: Event) {
+		event.preventDefault();
+		const client = connection.client;
+		if (!client || savingLogging) return;
+		const target = logTargetBucket.trim();
+		savingLogging = true;
+		error = null;
+		notice = null;
+		try {
+			if (!target) {
+				await client.putBucketLogging(bucketName, null);
+				hasLogging = false;
+				notice = 'Access logging disabled.';
+			} else {
+				await client.putBucketLogging(bucketName, {
+					targetBucket: target,
+					targetPrefix: logTargetPrefix
+				});
+				hasLogging = true;
+				notice = 'Access logging saved.';
+			}
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to save access logging';
+		} finally {
+			savingLogging = false;
+		}
+	}
+
+	async function clearLogging() {
+		const client = connection.client;
+		if (!client || savingLogging) return;
+		savingLogging = true;
+		error = null;
+		notice = null;
+		try {
+			await client.putBucketLogging(bucketName, null);
+			logTargetBucket = '';
+			logTargetPrefix = '';
+			hasLogging = false;
+			notice = 'Access logging disabled.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to disable access logging';
+		} finally {
+			savingLogging = false;
+		}
+	}
+
+	async function saveNotification(event: Event) {
+		event.preventDefault();
+		const client = connection.client;
+		if (!client || savingNotification) return;
+		savingNotification = true;
+		error = null;
+		notice = null;
+		try {
+			const trimmed = notificationXml.trim();
+			await client.putBucketNotificationXml(bucketName, trimmed);
+			hasNotification = trimmed.length > 0;
+			notice = hasNotification ? 'Notifications saved.' : 'Notifications cleared.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to save notifications';
+		} finally {
+			savingNotification = false;
+		}
+	}
+
+	async function clearNotification() {
+		const client = connection.client;
+		if (!client || savingNotification) return;
+		savingNotification = true;
+		error = null;
+		notice = null;
+		try {
+			await client.putBucketNotificationXml(bucketName, '');
+			notificationXml = '';
+			hasNotification = false;
+			notice = 'Notifications cleared.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to clear notifications';
+		} finally {
+			savingNotification = false;
+		}
+	}
+
+	async function saveReplication(event: Event) {
+		event.preventDefault();
+		const client = connection.client;
+		if (!client || savingReplication) return;
+		savingReplication = true;
+		error = null;
+		notice = null;
+		try {
+			const trimmed = replicationXml.trim();
+			if (!trimmed) {
+				await client.deleteBucketReplication(bucketName);
+				hasReplication = false;
+				notice = 'Replication configuration removed.';
+			} else {
+				await client.putBucketReplicationXml(bucketName, trimmed);
+				hasReplication = true;
+				notice = 'Replication configuration saved.';
+			}
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to save replication configuration';
+		} finally {
+			savingReplication = false;
+		}
+	}
+
+	async function clearReplication() {
+		const client = connection.client;
+		if (!client || savingReplication) return;
+		savingReplication = true;
+		error = null;
+		notice = null;
+		try {
+			await client.deleteBucketReplication(bucketName);
+			replicationXml = '';
+			hasReplication = false;
+			notice = 'Replication configuration removed.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'Failed to remove replication configuration';
+		} finally {
+			savingReplication = false;
 		}
 	}
 </script>
@@ -678,6 +923,204 @@
 					rows={6}
 					spellcheck={false}
 					placeholder="<CORSConfiguration>...</CORSConfiguration>"
+					class="w-full rounded-lg border border-surface-700 bg-surface-950 p-3 font-mono text-xs text-surface-200"
+				></textarea>
+			</form>
+		</section>
+
+		<section class="rounded-xl border border-surface-800 bg-surface-900/60 p-5">
+			<div class="flex flex-wrap items-center justify-between gap-4">
+				<div>
+					<h2 class="text-sm font-semibold text-surface-100">Default Encryption</h2>
+					<p
+						class="mt-1 text-xs font-medium {encryptionAlgorithm
+							? 'text-accent-400'
+							: 'text-surface-400'}"
+					>
+						{encryptionAlgorithm ?? 'Disabled'}
+					</p>
+				</div>
+				<div class="flex items-center gap-2">
+					{#if encryptionAlgorithm}
+						<button
+							type="button"
+							disabled={savingEncryption}
+							onclick={() => toggleEncryption(false)}
+							class="rounded-lg bg-danger-500/15 px-3.5 py-1.5 text-sm font-medium text-danger-400 transition-colors hover:bg-danger-500/25 disabled:opacity-50"
+						>
+							Disable
+						</button>
+					{:else}
+						<button
+							type="button"
+							disabled={savingEncryption}
+							onclick={() => toggleEncryption(true)}
+							class="rounded-lg bg-accent-500/15 px-3.5 py-1.5 text-sm font-medium text-accent-400 transition-colors hover:bg-accent-500/25 disabled:opacity-50"
+						>
+							Enable AES256
+						</button>
+					{/if}
+				</div>
+			</div>
+		</section>
+
+		<section class="rounded-xl border border-surface-800 bg-surface-900/60 p-5">
+			<form onsubmit={saveWebsite} class="flex flex-col gap-3">
+				<div class="flex flex-wrap items-center justify-between gap-4">
+					<h2 class="text-sm font-semibold text-surface-100">Static Website Hosting</h2>
+					<div class="flex items-center gap-2">
+						{#if hasWebsite}
+							<button
+								type="button"
+								disabled={savingWebsite}
+								onclick={clearWebsite}
+								class="rounded-lg bg-danger-500/15 px-3.5 py-1.5 text-sm font-medium text-danger-400 transition-colors hover:bg-danger-500/25 disabled:opacity-50"
+							>
+								Disable
+							</button>
+						{/if}
+						<button
+							type="submit"
+							disabled={savingWebsite}
+							class="rounded-lg bg-accent-500/15 px-3.5 py-1.5 text-sm font-medium text-accent-400 transition-colors hover:bg-accent-500/25 disabled:opacity-50"
+						>
+							Save
+						</button>
+					</div>
+				</div>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<label class="flex flex-col gap-1 text-xs text-surface-400">
+						Index document
+						<input
+							type="text"
+							bind:value={websiteIndex}
+							placeholder="index.html"
+							class="rounded-lg border border-surface-700 bg-surface-950 px-3 py-1.5 text-sm text-surface-100"
+						/>
+					</label>
+					<label class="flex flex-col gap-1 text-xs text-surface-400">
+						Error document
+						<input
+							type="text"
+							bind:value={websiteError}
+							placeholder="404.html"
+							class="rounded-lg border border-surface-700 bg-surface-950 px-3 py-1.5 text-sm text-surface-100"
+						/>
+					</label>
+				</div>
+			</form>
+		</section>
+
+		<section class="rounded-xl border border-surface-800 bg-surface-900/60 p-5">
+			<form onsubmit={saveLogging} class="flex flex-col gap-3">
+				<div class="flex flex-wrap items-center justify-between gap-4">
+					<h2 class="text-sm font-semibold text-surface-100">Server Access Logging</h2>
+					<div class="flex items-center gap-2">
+						{#if hasLogging}
+							<button
+								type="button"
+								disabled={savingLogging}
+								onclick={clearLogging}
+								class="rounded-lg bg-danger-500/15 px-3.5 py-1.5 text-sm font-medium text-danger-400 transition-colors hover:bg-danger-500/25 disabled:opacity-50"
+							>
+								Disable
+							</button>
+						{/if}
+						<button
+							type="submit"
+							disabled={savingLogging}
+							class="rounded-lg bg-accent-500/15 px-3.5 py-1.5 text-sm font-medium text-accent-400 transition-colors hover:bg-accent-500/25 disabled:opacity-50"
+						>
+							Save
+						</button>
+					</div>
+				</div>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<label class="flex flex-col gap-1 text-xs text-surface-400">
+						Target bucket
+						<input
+							type="text"
+							bind:value={logTargetBucket}
+							placeholder="logs"
+							class="rounded-lg border border-surface-700 bg-surface-950 px-3 py-1.5 text-sm text-surface-100"
+						/>
+					</label>
+					<label class="flex flex-col gap-1 text-xs text-surface-400">
+						Target prefix
+						<input
+							type="text"
+							bind:value={logTargetPrefix}
+							placeholder="access/"
+							class="rounded-lg border border-surface-700 bg-surface-950 px-3 py-1.5 text-sm text-surface-100"
+						/>
+					</label>
+				</div>
+			</form>
+		</section>
+
+		<section class="rounded-xl border border-surface-800 bg-surface-900/60 p-5">
+			<form onsubmit={saveNotification} class="flex flex-col gap-3">
+				<div class="flex flex-wrap items-center justify-between gap-4">
+					<h2 class="text-sm font-semibold text-surface-100">Event Notifications XML</h2>
+					<div class="flex items-center gap-2">
+						{#if hasNotification}
+							<button
+								type="button"
+								disabled={savingNotification}
+								onclick={clearNotification}
+								class="rounded-lg bg-danger-500/15 px-3.5 py-1.5 text-sm font-medium text-danger-400 transition-colors hover:bg-danger-500/25 disabled:opacity-50"
+							>
+								Delete
+							</button>
+						{/if}
+						<button
+							type="submit"
+							disabled={savingNotification}
+							class="rounded-lg bg-accent-500/15 px-3.5 py-1.5 text-sm font-medium text-accent-400 transition-colors hover:bg-accent-500/25 disabled:opacity-50"
+						>
+							Save
+						</button>
+					</div>
+				</div>
+				<textarea
+					bind:value={notificationXml}
+					rows={6}
+					spellcheck={false}
+					placeholder="<NotificationConfiguration>...</NotificationConfiguration>"
+					class="w-full rounded-lg border border-surface-700 bg-surface-950 p-3 font-mono text-xs text-surface-200"
+				></textarea>
+			</form>
+		</section>
+
+		<section class="rounded-xl border border-surface-800 bg-surface-900/60 p-5">
+			<form onsubmit={saveReplication} class="flex flex-col gap-3">
+				<div class="flex flex-wrap items-center justify-between gap-4">
+					<h2 class="text-sm font-semibold text-surface-100">Replication XML</h2>
+					<div class="flex items-center gap-2">
+						{#if hasReplication}
+							<button
+								type="button"
+								disabled={savingReplication}
+								onclick={clearReplication}
+								class="rounded-lg bg-danger-500/15 px-3.5 py-1.5 text-sm font-medium text-danger-400 transition-colors hover:bg-danger-500/25 disabled:opacity-50"
+							>
+								Delete
+							</button>
+						{/if}
+						<button
+							type="submit"
+							disabled={savingReplication}
+							class="rounded-lg bg-accent-500/15 px-3.5 py-1.5 text-sm font-medium text-accent-400 transition-colors hover:bg-accent-500/25 disabled:opacity-50"
+						>
+							Save
+						</button>
+					</div>
+				</div>
+				<textarea
+					bind:value={replicationXml}
+					rows={6}
+					spellcheck={false}
+					placeholder="<ReplicationConfiguration>...</ReplicationConfiguration>"
 					class="w-full rounded-lg border border-surface-700 bg-surface-950 p-3 font-mono text-xs text-surface-200"
 				></textarea>
 			</form>
